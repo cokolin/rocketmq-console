@@ -21,12 +21,14 @@ sudo docker compose up -d
 sudo docker compose logs console
 ~~~
 
+点击右上角“登出”后，同一浏览器的管理台标签页需要重新登录。登录会话保存在服务端内存中，最长有效期为 12 小时，重启服务后失效。
+
 Compose 使用导入的 `rocketmq-console:1.0.0` 镜像。项目根目录的 `config.json` 是可公开的初始配置，实际密码填到服务器的 `/data/rocketmq/console/config.json`。在本机调试时，把实际凭据放在 Git 忽略的 `.local/config.json`，然后运行 `go run ./src -config .local/config.json`。配置文件归容器内的 UID 10001 所有。更新镜像时重新导入 tar 包并运行 `sudo docker compose up -d`。单独修改配置文件后运行 `sudo docker compose up -d --force-recreate console`，让容器重新挂载该文件。
 
 | 配置项 | 同机部署时填写的值 |
 | --- | --- |
 | `bindAddress`、`port` | `127.0.0.1`、`18084`，通过 SSH 转发访问 |
-| `username`、`password` | Web 账号默认 `operator`，自行设置 Web 登录密码 |
+| `username`、`password` | 管理台登录账号和密码，模板用户名为 `console` |
 | `environments[].id`、`label` | `local`、`Local`，分别是环境标识和页面显示名称 |
 | `environments[].nameservers` | 同机填 `127.0.0.1:9876`。分机部署时填可达的 NameServer 地址，同一环境多个地址用英文逗号分隔 |
 | `environments[].accessKey`、`secretKey` | 填 Broker 上实际配置的 ACL 账号和密码 |
@@ -41,11 +43,11 @@ Compose 使用导入的 `rocketmq-console:1.0.0` 镜像。项目根目录的 `co
 | 页面 | 操作范围 |
 | --- | --- |
 | 集群 | 拓扑、Broker 运行指标和常用配置 |
-| Topic | 列表、路由、配置、新增、修改和按集群删除。新增和修改每次选择一台主 Broker，可指定队列数、读写权限和消息类型 |
-| 消费组 | 按 Broker 查看、新增、修改和删除，查看在线连接、订阅关系、位点和积压。删除可选择清理位点 |
+| Topic | 列表、路由、配置、新增、修改和按集群删除。新增和修改每次选择一台主 Broker，支持修改队列数和权限。仅创建时选择消息类型、队列类型和清理策略，缩减队列需二次确认 |
+| 消费组 | 按 Broker 查看、新增、修改和删除，查看在线连接、订阅关系、位点和积压。支持顺序消费、优先级因子、超时和重试策略等高级配置，组名不可修改。删除可选择清理位点 |
 | 生产者 | 按 Broker 查看在线生产者组和连接 |
 | 消息 | 按 Topic 和 Key 或 ID 查询，按 Topic、Broker 名称、队列 ID 和时间范围分页。查询展示属性和消息体的前 8 KiB |
-| ACL | 按 Broker 查看 ACL 2.0 用户与授权，修改用户类型、状态、密码和资源授权 |
+| ACL | 按 Broker 查看 ACL 2.0 用户与授权，新增用户，修改类型、状态、密码，新增或修改授权。当前环境的连接账号及授权只读 |
 
 时间范围查询使用独立的 `rocketmq-console-query` 消费组，每页最多 20 条。先在集群创建该消费组，并为配置的 ACL 账号授予相应 Topic 和消费组读取权限。工具读取指定队列，使用查询返回的位点继续翻页。Topic 路由页可查询 Broker 名称和队列数。按 Key 查询使用 RocketMQ 消息索引。
 

@@ -84,3 +84,19 @@ dialog::backdrop { background:#10293566; }
   th,td { padding:6px; }
   .bar,#toolbar { gap:7px; }
 }
+#logout { background:transparent; border:1px solid #64858e; padding:5px 12px; white-space:nowrap; }
+#logout:hover { background:#1c414e; }
+.login { display:grid; place-items:center; min-height:100vh; padding:16px; }
+.login .panel { width:min(380px,100%); padding:32px; display:grid; gap:18px; }
+.login h1 { margin:0; font-size:22px; }
+.login label { display:grid; gap:6px; }
+.login input,.login button { padding:10px 12px; }
+
+.advanced { grid-column:1 / -1; padding:12px 0; border-top:1px solid #dce6eb; }
+.advanced summary { color:#145c59; font-weight:600; }
+.advanced small { color:#516673; }
+.fields label.toggle { display:flex; justify-content:flex-start; gap:8px; align-self:center; width:fit-content; padding:10px 0; cursor:pointer; }
+.toggle input { order:-1; flex:none; margin:0; appearance:none; cursor:pointer; border:0; border-radius:18px; width:38px; height:22px; padding:3px; background:#91a2ab; }
+.toggle input::before { display:block; content:""; width:16px; height:16px; border-radius:50%; background:white; }
+.toggle input:checked { background:#145c59; }
+.toggle input:checked::before { transform:translateX(16px); }

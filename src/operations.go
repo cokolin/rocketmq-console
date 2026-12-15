@@ -116,17 +116,20 @@ func operate(ctx context.Context, env environment, input map[string]string) (any
 		if err != nil {
 			return nil, err
 		}
+		if len(result.body) == 0 {
+			return []any{}, nil
+		}
 		var users []struct{ Username, UserType, UserStatus string }
 		if err := json.Unmarshal(result.body, &users); err != nil {
 			return nil, err
 		}
-		list := make([]map[string]string, 0, len(users))
+		list := make([]map[string]any, 0, len(users))
 		for _, user := range users {
-			list = append(list, map[string]string{"username": user.Username, "type": user.UserType, "status": user.UserStatus})
+			list = append(list, map[string]any{"protected": strings.EqualFold(user.Username, env.AccessKey), "username": user.Username, "type": user.UserType, "status": user.UserStatus})
 		}
 		return list, nil
-	case "acl", "user-update", "acl-update":
-		return manageACL(rpc, input)
+	case "acl", "user-create", "user-update", "acl-create", "acl-update":
+		return manageACL(rpc, input, env.AccessKey)
 	default:
 		return nil, errInput
 	}
@@ -261,6 +264,9 @@ func saveTopic(rpc brokerRPC, input map[string]string, create bool) (any, error)
 		}
 	}
 	if typ := input["messageType"]; typ != "" {
+		if !create {
+			return nil, errors.New("当前管理台仅在创建时设置消息类型")
+		}
 		switch typ {
 		case "NORMAL", "FIFO", "DELAY", "TRANSACTION", "PRIORITY", "LITE", "MIXED":
 			fields["attributes"] = "+message.type=" + typ
@@ -268,43 +274,111 @@ func saveTopic(rpc brokerRPC, input map[string]string, create bool) (any, error)
 			return nil, errInput
 		}
 	}
+	if input["queueType"] != "" || input["cleanupPolicy"] != "" {
+		if !create {
+			return nil, errors.New("队列类型和清理策略仅创建时可选")
+		}
+		attrs := []string{}
+		if fields["attributes"] != "" {
+			attrs = append(attrs, fields["attributes"])
+		}
+		if q := input["queueType"]; q != "" {
+			if q != "SimpleCQ" && q != "BatchCQ" {
+				return nil, errInput
+			}
+			attrs = append(attrs, "+queue.type="+q)
+		}
+		if p := input["cleanupPolicy"]; p != "" {
+			if p != "DELETE" && p != "COMPACTION" {
+				return nil, errInput
+			}
+			attrs = append(attrs, "+cleanup.policy="+p)
+		}
+		fields["attributes"] = strings.Join(attrs, ",")
+	}
 	return responseJSON(rpc(17, fields, nil))
 }
 
 func saveGroup(rpc brokerRPC, input map[string]string, create bool) (any, error) {
 	group := input["group"]
-	existing, err := rpc(352, map[string]string{"group": group}, nil)
-	if create && err == nil {
+	// A lookup by group name can auto-create the group on a Broker.
+	if isSystemGroup(group) {
+		return nil, errInput
+	}
+	response, err := rpc(201, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var groups struct{ SubscriptionGroupTable map[string]json.RawMessage }
+	if err := json.Unmarshal(response.body, &groups); err != nil {
+		return nil, err
+	}
+	if groups.SubscriptionGroupTable == nil {
+		return nil, errors.New("消费组列表不可用")
+	}
+	current, exists := groups.SubscriptionGroupTable[group]
+	if create && exists {
 		return nil, errors.New("消费组已存在")
 	}
-	if create && !errors.Is(err, brokerError(26)) {
-		return nil, err
+	if !create && !exists {
+		return nil, errors.New("消费组已不存在，请刷新")
 	}
-	if !create && err != nil {
-		return nil, err
-	}
-	values := map[string]json.RawMessage{"groupName": raw(group), "consumeEnable": raw(true),
-		"retryMaxTimes": raw(16), "consumeTimeoutMinute": raw(10)}
-	if !create {
-		if err := json.Unmarshal(existing.body, &values); err != nil {
+	values := map[string]json.RawMessage{"groupName": raw(group), "consumeEnable": raw(true), "retryMaxTimes": raw(16), "consumeTimeoutMinute": raw(15)}
+	if exists {
+		if err := json.Unmarshal(current, &values); err != nil {
 			return nil, err
 		}
-		delete(values, "attributes")
-	}
-	if enabled := input["consumeEnable"]; enabled != "" {
-		if enabled != "true" && enabled != "false" {
+		if values == nil {
 			return nil, errInput
 		}
-		values["consumeEnable"] = raw(enabled == "true")
+		// RocketMQ accepts only attribute deltas, and merges them on the Broker.
+		delete(values, "attributes")
 	}
-	for _, key := range []string{"retryMaxTimes", "consumeTimeoutMinute"} {
-		if value := input[key]; value != "" {
-			n, err := number(value, 0, 10080)
-			if err != nil || key == "consumeTimeoutMinute" && n == 0 {
+	for _, key := range strings.Fields("consumeEnable consumeMessageOrderly consumeFromMinEnable consumeBroadcastEnable notifyConsumerIdsChangedEnable") {
+		if v := input[key]; v != "" {
+			if v != "true" && v != "false" {
 				return nil, errInput
 			}
-			values[key] = raw(n)
+			values[key] = raw(v == "true")
 		}
+	}
+	for _, spec := range []struct {
+		key      string
+		min, max int
+	}{
+		{"retryMaxTimes", 0, 10080}, {"consumeTimeoutMinute", 1, 10080}, {"retryQueueNums", 0, 1024},
+		{"brokerId", 0, 2147483647}, {"whichBrokerWhenConsumeSlowly", 0, 2147483647},
+	} {
+		if v := input[spec.key]; v != "" {
+			n, err := number(v, spec.min, spec.max)
+			if err != nil {
+				return nil, err
+			}
+			values[spec.key] = raw(n)
+		}
+	}
+	if v := input["priorityFactor"]; v != "" {
+		n, err := number(v, 0, 100)
+		if err != nil {
+			return nil, err
+		}
+		values["attributes"] = raw(map[string]string{"+priority.factor": strconv.Itoa(n)})
+	}
+	if typ := input["retryPolicy"]; typ != "" {
+		if typ != "CUSTOMIZED" && typ != "EXPONENTIAL" {
+			return nil, errInput
+		}
+		policy := map[string]json.RawMessage{}
+		if data := values["groupRetryPolicy"]; len(data) > 0 {
+			if err := json.Unmarshal(data, &policy); err != nil || policy == nil {
+				return nil, errInput
+			}
+		}
+		policy["type"] = raw(typ)
+		if typ == "EXPONENTIAL" && len(policy["exponentialRetryPolicy"]) == 0 {
+			policy["exponentialRetryPolicy"] = raw(map[string]int{"initial": 5000, "max": 7200000, "multiplier": 2})
+		}
+		values["groupRetryPolicy"] = raw(policy)
 	}
 	return responseJSON(rpc(200, nil, raw(values)))
 }
@@ -322,16 +396,26 @@ func raw(value any) json.RawMessage {
 	return output
 }
 
-func manageACL(rpc brokerRPC, input map[string]string) (any, error) {
+func manageACL(rpc brokerRPC, input map[string]string, protected string) (any, error) {
 	username := input["username"]
 	if !validName(username) {
 		return nil, errInput
+	}
+	if input["action"] != "acl" && strings.EqualFold(username, protected) {
+		return nil, errors.New("当前环境的连接账号及其授权不可修改")
 	}
 	subject := "User:" + username
 	switch input["action"] {
 	case "acl":
 		return responseJSON(rpc(3009, map[string]string{"subject": subject}, nil))
-	case "user-update":
+	case "user-create", "user-update":
+		code := 3002
+		if input["action"] == "user-create" {
+			if strings.TrimSpace(input["password"]) == "" {
+				return nil, errors.New("新增用户必须设置密码")
+			}
+			code = 3001
+		}
 		role, state := input["type"], input["status"]
 		if (role != "Super" && role != "Normal") || (state != "Enable" && state != "Disable") {
 			return nil, errInput
@@ -340,7 +424,7 @@ func manageACL(rpc brokerRPC, input map[string]string) (any, error) {
 		if input["password"] != "" {
 			user["password"] = input["password"]
 		}
-		return responseJSON(rpc(3002, map[string]string{"username": username}, raw(user)))
+		return responseJSON(rpc(code, map[string]string{"username": username}, raw(user)))
 	default:
 		decision := input["decision"]
 		actions := addresses(input["actions"])
@@ -356,6 +440,10 @@ func manageACL(rpc brokerRPC, input map[string]string) (any, error) {
 		body := map[string]any{"subject": subject, "policies": []any{
 			map[string]any{"policyType": "Custom", "entries": entries},
 		}}
-		return responseJSON(rpc(3007, map[string]string{"subject": subject}, raw(body)))
+		code := 3007
+		if input["action"] == "acl-create" {
+			code = 3006
+		}
+		return responseJSON(rpc(code, map[string]string{"subject": subject}, raw(body)))
 	}
 }

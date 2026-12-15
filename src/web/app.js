@@ -1,13 +1,30 @@
 "use strict";
 
 const el = id => document.getElementById(id);
+function permissionLabel(value) {
+  const access = ["不可读写", "只写", "只读", "可读写"];
+  if (!/^[0-7]$/.test(String(value))) return value ?? "—";
+  return value + " · " + access[value >> 1] + (value & 1 ? "，可作继承模板" : "");
+}
+
 const fields = {
   broker: ["Broker 地址", "broker"], cluster: ["集群名", "cluster"], topic: ["Topic", "text"],
   group: ["消费组", "text"], brokerName: ["Broker 名称", "brokerName"], queue: ["队列 ID", "number"],
   readQueues: ["readQueueNums", "number", true], writeQueues: ["writeQueueNums", "number", true],
-  perm: ["权限 perm", ["4", "6", "7", "2", "0", "1", "3", "5"], true],
+  perm: ["权限 perm", ["0", "1", "2", "3", "4", "5", "6", "7"], true],
   messageType: ["消息类型", ["NORMAL", "FIFO", "DELAY", "TRANSACTION", "PRIORITY", "LITE", "MIXED"], true],
-  consumeEnable: ["允许消费", ["true", "false"], true], retryMaxTimes: ["最大重试次数", "number", true],
+  queueType: ["队列类型", ["SimpleCQ", "BatchCQ"]],
+  cleanupPolicy: ["清理策略", ["DELETE", "COMPACTION"]],
+  consumeMessageOrderly: ["顺序消费", "checkbox"],
+  consumeFromMinEnable: ["允许从最小位点消费", "checkbox"],
+  consumeBroadcastEnable: ["允许广播消费", "checkbox"],
+  notifyConsumerIdsChangedEnable: ["消费者变更通知", "checkbox"],
+  priorityFactor: ["优先级因子（0～100）", "number"],
+  retryQueueNums: ["重试队列数", "number"],
+  brokerId: ["消费 Broker ID", "number"],
+  whichBrokerWhenConsumeSlowly: ["慢消费 Broker ID", "number"],
+  retryPolicy: ["重试策略", ["CUSTOMIZED", "EXPONENTIAL"]],
+  consumeEnable: ["允许消费", "checkbox"], retryMaxTimes: ["最大重试次数", "number", true],
   consumeTimeoutMinute: ["消费超时（分钟）", "number", true], removeOffset: ["清理消费位点", ["false", "true"]],
   from: ["开始时间（本地）", "datetime-local"], to: ["结束时间（本地）", "datetime-local"],
   key: ["消息 Key", "text"], messageId: ["消息 ID", "text"],
@@ -16,8 +33,11 @@ const fields = {
   resources: ["资源（逗号分隔）", "text"], actions: ["动作", "text"],
   sourceIps: ["来源 IP（逗号分隔）", "text", true], decision: ["授权结果", ["Allow", "Deny"]]
 };
-const topicFields = ["broker", "topic", "readQueues", "writeQueues", "perm", "messageType"];
-const groupFields = ["broker", "group", "consumeEnable", "retryMaxTimes", "consumeTimeoutMinute"];
+const topicAdvanced = ["queueType", "cleanupPolicy"];
+const groupAdvanced = ["retryPolicy", "retryQueueNums", "consumeFromMinEnable", "consumeBroadcastEnable",
+  "notifyConsumerIdsChangedEnable", "brokerId", "whichBrokerWhenConsumeSlowly"];
+const topicFields = ["broker", "topic", "readQueues", "writeQueues", "perm", "messageType", ...topicAdvanced];
+const groupFields = ["broker", "group", "consumeEnable", "consumeMessageOrderly", "retryMaxTimes", "consumeTimeoutMinute", "priorityFactor", ...groupAdvanced];
 const pages = {
   "集群": [["clusters", "集群拓扑", ["cluster"]], ["broker", "Broker 配置和运行指标", ["broker"]]],
   "Topic": [["topics", "查看列表"], ["topic", "查看配置", ["broker", "topic"]],
@@ -30,6 +50,8 @@ const pages = {
   "消息": [["messages-time", "按时间范围分页", ["topic", "brokerName", "queue", "from", "to"]],
     ["messages-key", "按 Key 查询", ["topic", "key", "from", "to"]], ["messages-id", "按 ID 查询", ["topic", "messageId"]]],
   "ACL 用户": [["users", "查看用户", ["broker", "filter"]], ["acl", "查看授权", ["broker", "username"]],
+    ["user-create", "新增用户", ["broker", "username", "type", "status", "password"], true],
+    ["acl-create", "新增授权", ["broker", "username", "resources", "actions", "sourceIps", "decision"], true],
     ["user-update", "修改用户", ["broker", "username", "type", "status", "password"], true],
     ["acl-update", "修改授权", ["broker", "username", "resources", "actions", "sourceIps", "decision"], true]]
 };
@@ -41,6 +63,7 @@ async function call(payload, signal) {
     body: JSON.stringify(payload),
     signal
   });
+  if (response.status === 401) showLogin();
   const body = await response.json();
   if (!response.ok) throw new Error(body.error);
   return body;
@@ -140,7 +163,8 @@ function render() {
       return links;
     });
   } else if (page === "消费组") {
-    table(output,list.map(r => ({消费组:r.name,允许消费:r.consumeEnable?"是":"否",最大重试:r.retryMaxTimes,"超时（分钟）":r.consumeTimeoutMinute})),i=>{
+    table(output,list.map(r => ({消费组:r.name,允许消费:r.consumeEnable?"是":"否",顺序消费:r.consumeMessageOrderly?"是":"否",
+      优先级因子:r.priorityFactor,重试策略:r.retryPolicy,最大重试:r.retryMaxTimes,"超时（分钟）":r.consumeTimeoutMinute})),i=>{
       const r = list[i], data = {broker,group:r.name};
       const links = [button("消费详情",()=>detail("group",data))];
       if (writable && !r.system) links.push(button("修改",()=>detail("group-update",{...r,...data})),
@@ -148,10 +172,13 @@ function render() {
       return links;
     });
   } else if (page === "ACL 用户") {
-    table(output,list.map(r=>({用户名:r.username,类型:r.type,状态:r.status})),i=>{
+    table(output,list.map(r=>({用户名:r.username+(r.protected?" （连接账号 · 只读）":""),类型:r.type,状态:r.status})),i=>{
       const data = {...list[i],broker};
       const links = [button("查看授权",()=>detail("acl",data))];
-      if (writable) links.push(button("修改用户",()=>detail("user-update",data)),button("修改授权",()=>detail("acl-update",data)));
+      if (writable && !data.protected) {
+        links.push(button("修改用户",()=>detail("user-update",data)),
+          button("新增授权",()=>detail("acl-create",data)),button("修改授权",()=>detail("acl-update",data)));
+      }
       return links;
     });
   } else table(output,list);
@@ -246,7 +273,11 @@ function field(parent, key, value, options) {
   if (items) choices(input,items,value);
   else {
     input.type = kind;
-    input.value = value ?? "";
+    if (kind === "checkbox") {
+      input.required = false;
+      input.checked = value === true;
+      label.className = "toggle";
+    } else input.value = value ?? "";
   }
   label.append(input);
   parent.append(label);
@@ -262,23 +293,46 @@ function edit(action, values, targets = {}) {
   const [,title,keys] = pages[page].find(([key])=>key === action);
   const inputs = el("inputs");
   inputs.replaceChildren();
-  const defaults = action === "topic-create" ? {readQueues:8,writeQueues:8,perm:6,messageType:"NORMAL"} :
-    action === "group-create" ? {consumeEnable:true,retryMaxTimes:16,consumeTimeoutMinute:10} : {};
+  const groupForm = action === "group-create" || action === "group-update";
+  const topicForm = action === "topic-create" || action === "topic-update";
+  const defaults = topicForm ? {readQueues:8,writeQueues:8,perm:6,messageType:"NORMAL",queueType:"SimpleCQ",cleanupPolicy:"DELETE"} :
+    groupForm ? {consumeEnable:true,consumeMessageOrderly:false,retryMaxTimes:16,consumeTimeoutMinute:15,
+      priorityFactor:100,consumeFromMinEnable:true,consumeBroadcastEnable:true,notifyConsumerIdsChangedEnable:true,
+      retryQueueNums:1,retryPolicy:"CUSTOMIZED",brokerId:0,whichBrokerWhenConsumeSlowly:1} : {};
+  const advanced = node("details",null,"advanced");
+  const extra = node("div",null,"fields");
+  advanced.append(node("summary","高级配置"),extra);
+  const initialValues = {};
+  const getValue = control => control.type === "checkbox" ? String(control.checked) : control.value;
   for (const key of keys) {
-    if ((key === "broker" && !action.endsWith("-create")) ||
+    if ((key === "broker" && (!action.endsWith("-create") || action === "acl-create")) ||
         (["username","group","topic"].includes(key) && values[key])) continue;
-    if (key === "messageType" && action === "topic-update") {
-      inputs.append(node("label","消息类型 · "+(values.messageType || "UNSPECIFIED")));
+    const container = groupAdvanced.includes(key) || topicAdvanced.includes(key) ? extra : inputs;
+    if (action === "topic-update" && ["messageType",...topicAdvanced].includes(key)) {
+      container.append(node("label",fields[key][0]+"（只读） · "+(values[key] ?? defaults[key])));
       continue;
     }
     const options = key === "broker" ? brokers(true).map(b=>[b.address,b.name+" · "+b.address]) : targets[key];
     const initial = values[key] ?? defaults[key];
-    const control = field(inputs,key,initial,options);
+    const control = field(container,key,initial,options);
+    if (key === "perm") {
+      for (const option of control.options) option.textContent = permissionLabel(option.value);
+      control.after(node("small","读允许消费，写允许发送。自动创建 Topic 时可从模板继承读写权限。"));
+    }
+    if (key === "priorityFactor") { control.min = 0; control.max = 100; }
+    if (key === "consumeTimeoutMinute" || key === "readQueues" || key === "writeQueues") control.min = 1;
+    else if (control.type === "number") control.min = 0;
+    if (container === extra) control.oninvalid = ()=>{advanced.open = true;};
     if (Array.isArray(fields[key][1]) && initial != null) {
       const match = fields[key][1].find(item=>item.toLowerCase() === String(initial).toLowerCase());
       if (match) control.value = match;
     }
-    if (key === "password") control.placeholder = "留空保留当前密码";
+    initialValues[key] = getValue(control);
+    if (key === "password") {
+      control.required = action === "user-create";
+      control.placeholder = control.required ? "请输入初始密码" : "留空保留当前密码";
+      control.autocomplete = "new-password";
+    }
     if (key === "actions") {
       control.parentElement.replaceWith(node("span","动作"));
       const box = node("div",null,"bar");
@@ -293,6 +347,22 @@ function edit(action, values, targets = {}) {
       inputs.append(box);
     }
   }
+  if (groupForm || topicForm) {
+    inputs.append(advanced);
+    if (groupForm) {
+      const policy = extra.querySelector("[name=retryPolicy]");
+      const hint = node("small");
+      policy.onchange = ()=>{
+        hint.textContent = policy.value === "EXPONENTIAL" ?
+          "指数退避。默认从 5 秒开始，每次翻倍，上限 2 小时。" :
+          "按间隔表重试。保留已有自定义间隔，首次创建使用 RocketMQ 默认表。";
+      };
+      policy.onchange();
+      advanced.append(hint);
+    } else {
+      advanced.append(node("small","队列类型和清理策略创建后不可修改。使用 COMPACTION 前请核对 Broker 配置。"));
+    }
+  }
   el("editor").hidden = false;
   el("save").textContent = action.endsWith("delete") ? "确认删除":"保存";
   el("editor").onsubmit = async e=>{
@@ -300,14 +370,18 @@ function edit(action, values, targets = {}) {
     if (saving) return;
     const data = {};
     for (const key of keys) {
-      if (action === "topic-update" && key === "messageType") continue;
-      const v = e.target.elements.namedItem(key)?.value ?? values[key];
+      const control = e.target.elements.namedItem(key);
+      if (!control && !["broker","topic","group","username"].includes(key)) continue;
+      const v = control ? getValue(control) : values[key];
+      if (control && ["group-update","topic-update"].includes(action) && v === initialValues[key]) continue;
       if (v !== "" && v != null) data[key] = String(v);
     }
-    if (action === "acl-update") {
+    if (action === "acl-update" || action === "acl-create") {
       data.actions = [...inputs.querySelectorAll(":checked")].map(c=>c.value).join(",");
       if (!data.actions) { el("notice").textContent = "请选择授权动作"; return; }
     }
+    if (action === "topic-update" && (Number(data.readQueues) < values.readQueues ||
+        Number(data.writeQueues) < values.writeQueues) && !confirm("缩减队列可能导致积压消息无法读取或顺序变化。确认已完成迁移？")) return;
     if (!confirm([env().label,title,data.broker ?? data.cluster,data.topic ?? data.group ?? data.username].join(" / "))) return;
     saving = el("save").disabled = el("close").disabled = true;
     el("detail").inert = true;
@@ -346,7 +420,7 @@ async function detail(action, values) {
       notice.textContent = "";
       if (action === "topic-route") {
         table(out,route.queueDatas.map(q=>({Broker:q.brokerName,主节点:targets.find(n=>n.name===q.brokerName && n.id==="0")?.address,
-          读队列:q.readQueueNums,写队列:q.writeQueueNums,权限:q.perm})));
+          读队列:q.readQueueNums,写队列:q.writeQueueNums,权限:permissionLabel(q.perm)})));
         return;
       }
       if (!targets.length) throw Error("该 Topic 没有可用的路由节点");
@@ -371,15 +445,16 @@ async function detail(action, values) {
           const config = result.topicConfig ?? result;
           const messageType = config.attributes?.["message.type"] || "UNSPECIFIED";
           notice.textContent = "";
-          if (write) edit(action,{...values,broker,messageType,readQueues:config.readQueueNums,writeQueues:config.writeQueueNums,perm:config.perm});
-          else showData(panel,{消息类型:messageType,...config});
+          if (write) edit(action,{...values,broker,messageType,queueType:config.attributes?.["queue.type"],
+            cleanupPolicy:config.attributes?.["cleanup.policy"],readQueues:config.readQueueNums,writeQueues:config.writeQueueNums,perm:config.perm});
+          else showData(panel,{消息类型:messageType,...config,perm:permissionLabel(config.perm)});
         } catch (err) {
           if (current === detailVersion && seq === serial) notice.textContent = err.message;
         }
       };
       select.onchange();
     } else if (write) {
-      notice.textContent = action === "acl-update" ? "请核对现有授权后再提交。资源示例 Topic:orders":"";
+      notice.textContent = ["acl-create","acl-update"].includes(action) ? "请核对现有授权后再提交。资源示例 Topic:orders":"";
       edit(action,values);
     } else {
       const result = await request(action,values);
@@ -478,6 +553,7 @@ function setupMessages(selected, action = "messages-time") {
 
 async function initialize() {
   const response = await fetch("/api/environments");
+  if (response.status === 401) return showLogin();
   if (!response.ok) throw Error("读取环境失败");
   environments = await response.json();
   choices(el("environment"),environments.map(e=>[e.id,e.label]));
@@ -495,5 +571,31 @@ async function initialize() {
   dialog.onclose = ()=>{ ++detailVersion; el("inputs").replaceChildren(); };
   el("environment").onchange();
 }
+
+function showLogin() {
+  document.body.hidden = true;
+  location.replace("/login.html");
+}
+
+const logoutChannel = new BroadcastChannel("rocketmq-console-logout");
+logoutChannel.onmessage = showLogin;
+window.addEventListener("pagehide", () => { document.body.hidden = true; });
+window.addEventListener("pageshow", event => {
+  if (event.persisted) location.reload();
+});
+el("logout").onclick = async () => {
+  el("logout").disabled = true;
+  try {
+    const response = await fetch("/api/logout", {
+      method: "POST", headers: {"X-Console-Request":"console"}
+    });
+    if (response.status !== 204) throw Error();
+    logoutChannel.postMessage("logout");
+    showLogin();
+  } catch {
+    el("logout").disabled = false;
+    alert("登出失败，请检查连接后重试");
+  }
+};
 
 initialize().catch(err=>{el("status").textContent = err.message;});

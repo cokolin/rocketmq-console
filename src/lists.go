@@ -122,11 +122,22 @@ func applyTopicTypes(topics map[string]*topicSummary, data []byte) error {
 }
 
 type groupSummary struct {
-	Name                 string `json:"name"`
-	System               bool   `json:"system"`
-	ConsumeEnable        bool   `json:"consumeEnable"`
-	RetryMaxTimes        int    `json:"retryMaxTimes"`
-	ConsumeTimeoutMinute int    `json:"consumeTimeoutMinute"`
+	ConsumeMessageOrderly          bool                  `json:"consumeMessageOrderly"`
+	ConsumeFromMinEnable           bool                  `json:"consumeFromMinEnable"`
+	ConsumeBroadcastEnable         bool                  `json:"consumeBroadcastEnable"`
+	RetryQueueNums                 int                   `json:"retryQueueNums"`
+	BrokerID                       int64                 `json:"brokerId"`
+	WhichBrokerWhenConsumeSlowly   int64                 `json:"whichBrokerWhenConsumeSlowly"`
+	NotifyConsumerIdsChangedEnable bool                  `json:"notifyConsumerIdsChangedEnable"`
+	GroupRetryPolicy               struct{ Type string } `json:"groupRetryPolicy"`
+	Attributes                     map[string]string     `json:"attributes"`
+	PriorityFactor                 string                `json:"priorityFactor"`
+	RetryPolicy                    string                `json:"retryPolicy"`
+	Name                           string                `json:"name"`
+	System                         bool                  `json:"system"`
+	ConsumeEnable                  bool                  `json:"consumeEnable"`
+	RetryMaxTimes                  int                   `json:"retryMaxTimes"`
+	ConsumeTimeoutMinute           int                   `json:"consumeTimeoutMinute"`
 }
 
 func groupList(data []byte) ([]groupSummary, error) {
@@ -137,6 +148,15 @@ func groupList(data []byte) ([]groupSummary, error) {
 	rows := make([]groupSummary, 0, len(groups.SubscriptionGroupTable))
 	for name, group := range groups.SubscriptionGroupTable {
 		group.Name = name
+		group.PriorityFactor = group.Attributes["priority.factor"]
+		if group.PriorityFactor == "" {
+			group.PriorityFactor = "100"
+		}
+		group.RetryPolicy = group.GroupRetryPolicy.Type
+		if group.RetryPolicy == "" {
+			group.RetryPolicy = "CUSTOMIZED"
+		}
+		group.Attributes = nil
 		group.System = isSystemGroup(name)
 		rows = append(rows, group)
 	}

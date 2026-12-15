@@ -1,0 +1,70 @@
+package main
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestGroupPatch(t *testing.T) {
+	var saved struct {
+		ConsumeMessageOrderly bool
+		RetryMaxTimes         int
+		GroupRetryPolicy      struct {
+			Type                   string
+			CustomizedRetryPolicy  struct{ Next []int }
+			ExponentialRetryPolicy struct{ Initial int }
+		}
+		Attributes map[string]string
+	}
+	rpc := func(code int, _ map[string]string, body []byte) (reply, error) {
+		switch code {
+		case 201:
+			return reply{body: []byte(`{"subscriptionGroupTable":{"orders":{"groupName":"orders","retryMaxTimes":7,"groupRetryPolicy":{"type":"CUSTOMIZED","customizedRetryPolicy":{"next":[2000]}},"attributes":{"priority.factor":"50"}}}}`)}, nil
+		case 200:
+			return reply{}, json.Unmarshal(body, &saved)
+		default:
+			t.Fatalf("unexpected code %d", code)
+			return reply{}, nil
+		}
+	}
+	_, err := saveGroup(rpc, map[string]string{"group": "orders", "consumeMessageOrderly": "true", "priorityFactor": "0", "retryPolicy": "EXPONENTIAL"}, false)
+	p := saved.GroupRetryPolicy
+	if err != nil || !saved.ConsumeMessageOrderly || saved.RetryMaxTimes != 7 || p.Type != "EXPONENTIAL" || p.ExponentialRetryPolicy.Initial != 5000 || p.CustomizedRetryPolicy.Next[0] != 2000 || saved.Attributes["+priority.factor"] != "0" || len(saved.Attributes) != 1 {
+		t.Fatalf("%+v %v", saved, err)
+	}
+	if _, err = saveGroup(rpc, map[string]string{"group": "orders", "priorityFactor": "101"}, false); err == nil {
+		t.Fatal("invalid factor accepted")
+	}
+}
+
+func TestConnectionUserProtected(t *testing.T) {
+	for action, code := range map[string]int{"user-create": 3001, "user-update": 3002, "acl-create": 3006, "acl-update": 3007} {
+		input := map[string]string{"action": action, "username": "Connector", "password": "test", "status": "Enable", "type": "Normal", "decision": "Allow", "resources": "Topic:demo", "actions": "Get"}
+		if !writes[action] {
+			t.Fatal(action)
+		}
+		if _, err := manageACL(nil, input, "connector"); err == nil {
+			t.Fatal(action)
+		}
+		input["username"] = "reader"
+		got := 0
+		_, err := manageACL(func(c int, _ map[string]string, _ []byte) (reply, error) { got = c; return reply{}, nil }, input, "connector")
+		if err != nil || got != code {
+			t.Fatalf("%s got %d %v", action, got, err)
+		}
+	}
+}
+
+func TestTopicCreateOnlySettings(t *testing.T) {
+	for _, key := range []string{"messageType", "queueType", "cleanupPolicy"} {
+		_, err := saveTopic(func(code int, _ map[string]string, _ []byte) (reply, error) {
+			if code != 351 {
+				t.Fatalf("unexpected write %d", code)
+			}
+			return reply{body: []byte(`{"topicName":"demo"}`)}, nil
+		}, map[string]string{"topic": "demo", key: "value"}, false)
+		if err == nil {
+			t.Fatal(key)
+		}
+	}
+}
