@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -33,12 +32,6 @@ func operate(ctx context.Context, env environment, input map[string]string) (any
 	switch action {
 	case "clusters":
 		return responseJSON(env.nameserver(ctx, 106, nil))
-	case "topics":
-		response, err := env.nameserver(ctx, 206, nil)
-		if err != nil {
-			return nil, err
-		}
-		return listKeys(response.body, "topicList")
 	case "topic-route":
 		if !validName(topic) {
 			return nil, errInput
@@ -53,6 +46,9 @@ func operate(ctx context.Context, env environment, input map[string]string) (any
 	state, err := env.topology(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if action == "topics" || action == "topic-names" {
+		return topicList(ctx, env, state, action == "topic-names")
 	}
 	if action == "topic-delete" {
 		if !validName(topic) {
@@ -91,7 +87,7 @@ func operate(ctx context.Context, env environment, input map[string]string) (any
 		if err != nil {
 			return nil, err
 		}
-		return listKeys(result.body, "subscriptionGroupTable")
+		return groupList(result.body)
 	case "group":
 		detail, err := rpc(352, map[string]string{"group": group}, nil)
 		if err != nil {
@@ -110,7 +106,11 @@ func operate(ctx context.Context, env environment, input map[string]string) (any
 		}
 		return responseJSON(rpc(207, map[string]string{"groupName": group, "removeOffset": input["removeOffset"]}, nil))
 	case "producers":
-		return responseJSON(rpc(328, nil, nil))
+		result, err := rpc(328, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		return producerList(result.body)
 	case "users":
 		result, err := rpc(3005, map[string]string{"filter": input["filter"]}, nil)
 		if err != nil {
@@ -194,27 +194,6 @@ func outcome(err error) string {
 		return err.Error()
 	}
 	return "成功"
-}
-
-func listKeys(body []byte, field string) ([]string, error) {
-	var wrapper map[string]json.RawMessage
-	if err := json.Unmarshal(body, &wrapper); err != nil {
-		return nil, err
-	}
-	output := make([]string, 0)
-	if json.Unmarshal(wrapper[field], &output) == nil {
-		sort.Strings(output)
-		return output, nil
-	}
-	var values map[string]json.RawMessage
-	if err := json.Unmarshal(wrapper[field], &values); err != nil {
-		return nil, err
-	}
-	for key := range values {
-		output = append(output, key)
-	}
-	sort.Strings(output)
-	return output, nil
 }
 
 func optionalJSON(result reply, err error) any {

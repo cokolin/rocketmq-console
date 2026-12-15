@@ -4,7 +4,7 @@
 
 ## Debian 部署
 
-镜像包面向 Linux x86_64（amd64）。将 `rocketmq-console-linux-amd64.tar`、本目录的 [docker-compose.yml](docker-compose.yml) 和 [config.example.json](config.example.json) 上传到 Debian 的 `/data/docker/rocketmq-console`。从该目录执行以下命令。
+镜像包面向 Linux x86_64（amd64）。将 `rocketmq-console-linux-amd64.tar`、本目录的 [docker-compose.yml](docker-compose.yml) 和 [config.json](config.json) 上传到 Debian 的 `/data/docker/rocketmq-console`。从该目录执行以下命令。
 
 ~~~bash
 cd /data/docker/rocketmq-console
@@ -12,7 +12,7 @@ sudo docker load -i rocketmq-console-linux-amd64.tar
 
 sudo install -d -m 0750 /data/rocketmq/console
 if ! sudo test -f /data/rocketmq/console/config.json; then
-  sudo install -m 0600 -o 10001 -g 10001 ./config.example.json /data/rocketmq/console/config.json
+  sudo install -m 0600 -o 10001 -g 10001 ./config.json /data/rocketmq/console/config.json
 fi
 sudoedit /data/rocketmq/console/config.json
 
@@ -21,7 +21,7 @@ sudo docker compose up -d
 sudo docker compose logs console
 ~~~
 
-Compose 使用导入的 `rocketmq-console:1.0.0` 镜像。配置文件归容器内的 UID 10001 所有。更新镜像时重新导入 tar 包并运行 `sudo docker compose up -d`。单独修改配置文件后运行 `sudo docker compose up -d --force-recreate console`，让容器重新挂载该文件。
+Compose 使用导入的 `rocketmq-console:1.0.0` 镜像。项目根目录的 `config.json` 是可公开的初始配置，实际密码填到服务器的 `/data/rocketmq/console/config.json`。在本机调试时，把实际凭据放在 Git 忽略的 `.local/config.json`，然后运行 `go run ./src -config .local/config.json`。配置文件归容器内的 UID 10001 所有。更新镜像时重新导入 tar 包并运行 `sudo docker compose up -d`。单独修改配置文件后运行 `sudo docker compose up -d --force-recreate console`，让容器重新挂载该文件。
 
 | 配置项 | 同机部署时填写的值 |
 | --- | --- |

@@ -8,15 +8,39 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header><h1>RocketMQ <span>管理台</span></h1><label>环境 <select id="environment"></select></label><span id="mode"></span></header>
+<header>
+  <h1>RocketMQ <span>管理台</span></h1>
+  <nav id="tabs" aria-label="管理功能"></nav>
+  <div class="environment-controls">
+    <label>环境 <select id="environment"></select></label>
+    <span id="mode"></span>
+  </div>
+</header>
 <main>
-<nav id="tabs" aria-label="管理功能"></nav>
 <section class="panel">
-<h2 id="title"></h2>
-<label>操作 <select id="operation"></select></label>
-<form id="command"><div id="fields"></div><button id="submit">执行</button><button type="button" id="next" hidden>下一页</button></form>
+<div class="bar">
+  <h2 id="title"></h2><span id="count"></span>
+  <div id="toolbar" hidden>
+    <select id="scope" aria-label="集群或 Broker"></select>
+    <input type="search" id="search" aria-label="搜索">
+    <select id="kind" aria-label="消息类型"></select>
+    <label id="system-filter"><input id="show-system" type="checkbox"><span id="system-label"></span></label>
+  </div>
+  <button id="refresh">刷新</button><button id="create" hidden></button>
+</div>
+<form id="command" hidden>
+  <div id="methods" class="bar"></div><div id="fields" class="fields"></div>
+  <button id="submit">查询</button><button type="button" id="next" hidden>下一页</button>
+</form>
+<p id="status" role="status"></p>
+<div id="results"></div>
 </section>
-<section class="panel"><h2>结果</h2><p id="status" role="status"></p><div id="results"></div></section>
 </main>
+<dialog id="dialog" aria-labelledby="heading">
+  <div class="bar"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button></div>
+  <p id="notice" role="status"></p>
+  <div id="detail"></div>
+  <form id="editor" hidden><div id="inputs" class="fields"></div><button id="save">保存</button></form>
+</dialog>
 </body>
 </html>
