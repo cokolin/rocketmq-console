@@ -100,3 +100,17 @@ dialog::backdrop { background:#10293566; }
 .toggle input::before { display:block; content:""; width:16px; height:16px; border-radius:50%; background:white; }
 .toggle input:checked { background:#145c59; }
 .toggle input:checked::before { transform:translateX(16px); }
+.fields.acl-form { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 16px; }
+.acl-form > label:first-child, .acl-actions { grid-column:1 / -1; }
+.acl-actions { min-width:0; border:0; padding:0; margin:0; }
+.acl-actions legend { padding:0; margin-bottom:6px; font-size:13px; }
+.acl-actions > div { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); row-gap:8px; }
+.acl-actions label { display:flex; gap:6px; cursor:pointer; padding:5px 0; }
+.acl-actions input { margin:0; width:16px; height:16px; cursor:pointer; }
+@media (max-width:800px) {
+  .acl-actions > div { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media (max-width:460px) {
+  .fields.acl-form { grid-template-columns:minmax(0,1fr); }
+  .acl-actions > div { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

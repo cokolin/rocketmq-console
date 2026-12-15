@@ -293,6 +293,7 @@ function edit(action, values, targets = {}) {
   const [,title,keys] = pages[page].find(([key])=>key === action);
   const inputs = el("inputs");
   inputs.replaceChildren();
+  inputs.classList.toggle("acl-form", action === "acl-create" || action === "acl-update");
   const groupForm = action === "group-create" || action === "group-update";
   const topicForm = action === "topic-create" || action === "topic-update";
   const defaults = topicForm ? {readQueues:8,writeQueues:8,perm:6,messageType:"NORMAL",queueType:"SimpleCQ",cleanupPolicy:"DELETE"} :
@@ -310,6 +311,21 @@ function edit(action, values, targets = {}) {
     const container = groupAdvanced.includes(key) || topicAdvanced.includes(key) ? extra : inputs;
     if (action === "topic-update" && ["messageType",...topicAdvanced].includes(key)) {
       container.append(node("label",fields[key][0]+"（只读） · "+(values[key] ?? defaults[key])));
+      continue;
+    }
+    if (key === "actions") {
+      const group = node("fieldset",null,"acl-actions");
+      const box = node("div");
+      for (const a of ["Pub","Sub","Get","List","Create","Update","Delete","All"]) {
+        const label = node("label",a);
+        const check = node("input");
+        check.type = "checkbox";
+        check.value = a;
+        label.prepend(check);
+        box.append(label);
+      }
+      group.append(node("legend","动作"),box);
+      inputs.append(group);
       continue;
     }
     const options = key === "broker" ? brokers(true).map(b=>[b.address,b.name+" · "+b.address]) : targets[key];
@@ -332,19 +348,6 @@ function edit(action, values, targets = {}) {
       control.required = action === "user-create";
       control.placeholder = control.required ? "请输入初始密码" : "留空保留当前密码";
       control.autocomplete = "new-password";
-    }
-    if (key === "actions") {
-      control.parentElement.replaceWith(node("span","动作"));
-      const box = node("div",null,"bar");
-      for (const a of ["Pub","Sub","Get","List","Create","Update","Delete","All"]) {
-        const label = node("label",a);
-        const check = node("input");
-        check.type = "checkbox";
-        check.value = a;
-        label.prepend(check);
-        box.append(label);
-      }
-      inputs.append(box);
     }
   }
   if (groupForm || topicForm) {
