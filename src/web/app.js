@@ -174,7 +174,7 @@ function render() {
   } else if (page === "ACL 用户") {
     table(output,list.map(r=>({用户名:r.username+(r.protected?" （连接账号 · 只读）":""),类型:r.type,状态:r.status})),i=>{
       const data = {...list[i],broker};
-      const links = [button("查看授权",()=>detail("acl",data))];
+      const links = [button("查看授权",()=>detail("acl",{broker, username:data.username}))];
       if (writable && !data.protected) {
         links.push(button("修改用户",()=>detail("user-update",data)),
           button("新增授权",()=>detail("acl-create",data)),button("修改授权",()=>detail("acl-update",data)));
@@ -468,6 +468,8 @@ async function detail(action, values) {
           out.append(section);
           showData(section,result[key].table ?? result[key]);
         }
+      } else if (action === "acl" && result?.ok === true) {
+        out.textContent = "该用户暂无单独配置的授权规则";
       } else showData(out,result);
     }
   } catch (err) {
