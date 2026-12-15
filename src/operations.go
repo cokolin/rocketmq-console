@@ -23,13 +23,28 @@ type topology struct {
 	ClusterAddrTable map[string][]string
 }
 
+// A fan-out operation may otherwise turn a failed login into a partial result.
+type authCancelKey struct{}
+
 func operate(ctx context.Context, env environment, input map[string]string) (any, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	result, err := executeOperation(context.WithValue(ctx, authCancelKey{}, cancel), env, input)
+	if errors.Is(context.Cause(ctx), errCredentials) {
+		return nil, errCredentials
+	}
+	return result, err
+}
+
+func executeOperation(ctx context.Context, env environment, input map[string]string) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	action := input["action"]
 	topic := input["topic"]
 	group := input["group"]
 	switch action {
+	case "overview":
+		return overview(ctx, env)
 	case "clusters":
 		return responseJSON(env.nameserver(ctx, 106, nil))
 	case "topic-route":

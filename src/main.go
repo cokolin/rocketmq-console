@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -15,7 +13,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -26,17 +23,17 @@ type environment struct {
 	ID          string
 	Label       string
 	Nameservers string
-	AccessKey   string
-	SecretKey   string
+	AccessKey   string `json:"-"`
+	SecretKey   string `json:"-"`
 	Writable    bool
 }
 
 type configuration struct {
-	BindAddress  string
-	Port         int
-	Username     string
-	Password     string
-	Environments []environment
+	BindAddress               string
+	Port                      int
+	SessionIdleTimeoutMinutes int
+	SessionMaxLifetimeHours   int
+	Environments              []environment
 }
 
 var writes = map[string]bool{
@@ -54,16 +51,15 @@ func main() {
 	}
 	var cfg configuration
 	if json.Unmarshal(data, &cfg) != nil || cfg.Port < 1 || cfg.Port > 65535 ||
-		!configured(cfg.BindAddress) || !configured(cfg.Username) || strings.Contains(cfg.Username, ":") ||
-		!configured(cfg.Password) || len(cfg.Environments) == 0 {
+		!configured(cfg.BindAddress) || len(cfg.Environments) == 0 || cfg.SessionIdleTimeoutMinutes < 0 || cfg.SessionIdleTimeoutMinutes > 525600 || cfg.SessionMaxLifetimeHours < 0 || cfg.SessionMaxLifetimeHours > 8760 {
 		log.Fatal("Web 配置不完整")
 	}
 	envs := make(map[string]environment)
 	public := make([]map[string]any, 0, len(cfg.Environments))
 	for _, env := range cfg.Environments {
-		if !configured(env.ID) || !configured(env.Label) || !configured(env.Nameservers) ||
-			!configured(env.AccessKey) || !configured(env.SecretKey) || envs[env.ID].ID != "" {
-			log.Fatal("请核对环境名称、NameServer 和 ACL 配置")
+		if !configured(env.ID) || !configured(env.Label) || len(addresses(env.Nameservers)) == 0 ||
+			envs[env.ID].ID != "" {
+			log.Fatal("请核对环境名称、NameServer 配置")
 		}
 		for _, addr := range addresses(env.Nameservers) {
 			if _, _, err := net.SplitHostPort(addr); err != nil {
@@ -71,13 +67,19 @@ func main() {
 			}
 		}
 		envs[env.ID] = env
-		public = append(public, map[string]any{"id": env.ID, "label": env.Label, "writable": env.Writable})
+		public = append(public, map[string]any{"id": env.ID, "label": env.Label})
 	}
+	sessions := newSessions(cfg)
+	go sessions.clean()
 	files, _ := fs.Sub(assets, "web")
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(files))
-	mux.HandleFunc("GET /api/environments", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/login-options", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, public)
+	})
+	mux.HandleFunc("GET /api/environments", func(w http.ResponseWriter, r *http.Request) {
+		env := r.Context().Value(sessionKey{}).(environment)
+		respond(w, 200, []any{map[string]any{"id": env.ID, "label": env.Label, "username": env.AccessKey, "writable": env.Writable}})
 	})
 	slots := make(chan struct{}, 4)
 	mux.HandleFunc("POST /api/operation", func(w http.ResponseWriter, r *http.Request) {
@@ -93,8 +95,8 @@ func main() {
 			respond(w, 400, map[string]string{"error": "参数无效"})
 			return
 		}
-		env, ok := envs[input["environment"]]
-		if !ok {
+		env := r.Context().Value(sessionKey{}).(environment)
+		if input["environment"] != env.ID {
 			respond(w, 400, map[string]string{"error": "环境不存在"})
 			return
 		}
@@ -112,6 +114,13 @@ func main() {
 		result, err := operate(r.Context(), env, input)
 		if err != nil {
 			status := 502
+			if errors.Is(err, errCredentials) {
+				sessions.logout(w, r)
+				status = 401
+			}
+			if errors.Is(err, brokerError(16)) {
+				status = 403
+			}
 			if errors.Is(err, errInput) {
 				status = 400
 			}
@@ -122,7 +131,7 @@ func main() {
 	})
 	addr := net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Port))
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 65 * time.Second, IdleTimeout: 30 * time.Second, Handler: authenticated(cfg.Username, cfg.Password, mux)}
+		WriteTimeout: 65 * time.Second, IdleTimeout: 30 * time.Second, Handler: sessions.handler(envs, verifyBroker, mux)}
 	log.Printf("RocketMQ console listening on %s", addr)
 	log.Fatal(server.ListenAndServe())
 }
@@ -139,73 +148,4 @@ func respond(w http.ResponseWriter, status int, value any) {
 
 func addresses(list string) []string {
 	return strings.FieldsFunc(list, func(ch rune) bool { return ch == ',' || ch == ';' || ch == ' ' })
-}
-
-func authenticated(username, password string, next http.Handler) http.Handler {
-	const cookieName = "rocketmq_console"
-	var mu sync.Mutex
-	sessions := make(map[string]time.Time)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		switch r.URL.Path {
-		case "/login.html", "/login.js", "/style.css":
-			next.ServeHTTP(w, r)
-			return
-		case "/api/login", "/api/logout":
-			if r.Method != http.MethodPost || r.Header.Get("X-Console-Request") != "console" {
-				respond(w, 403, map[string]string{"error": "请求来源或格式无效"})
-				return
-			}
-		}
-		cookie := &http.Cookie{Name: cookieName, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil}
-		var id string
-		if c, err := r.Cookie(cookieName); err == nil {
-			id = c.Value
-		}
-		switch r.URL.Path {
-		case "/api/login":
-			var input struct{ Username, Password string }
-			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&input) != nil ||
-				subtle.ConstantTimeCompare([]byte(input.Username), []byte(username))&subtle.ConstantTimeCompare([]byte(input.Password), []byte(password)) != 1 {
-				respond(w, 401, map[string]string{"error": "用户名或密码不正确"})
-				return
-			}
-			cookie.Value = rand.Text()
-			mu.Lock()
-			delete(sessions, id)
-			now := time.Now()
-			for key, expiry := range sessions {
-				if !expiry.After(now) {
-					delete(sessions, key)
-				}
-			}
-			sessions[cookie.Value] = now.Add(12 * time.Hour)
-			mu.Unlock()
-			http.SetCookie(w, cookie)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		case "/api/logout":
-			mu.Lock()
-			delete(sessions, id)
-			mu.Unlock()
-			cookie.MaxAge = -1
-			http.SetCookie(w, cookie)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		mu.Lock()
-		valid := sessions[id].After(time.Now())
-		mu.Unlock()
-		if !valid {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				respond(w, 401, map[string]string{"error": "请重新登录"})
-			} else {
-				http.Redirect(w, r, "/login.html", http.StatusSeeOther)
-			}
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

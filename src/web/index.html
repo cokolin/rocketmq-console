@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RocketMQ 管理台</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/overview.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -12,13 +13,25 @@
   <h1>RocketMQ <span>管理台</span></h1>
   <nav id="tabs" aria-label="管理功能"></nav>
   <div class="environment-controls">
-    <label>环境 <select id="environment"></select></label>
+    <span id="account"></span>
+    <button type="button" id="switch" title="切换环境并重新登录"></button>
     <span id="mode"></span>
     <button id="logout" type="button">登出</button>
   </div>
 </header>
 <main>
-<section class="panel">
+<section id="home" hidden>
+  <div class="bar home-title">
+    <h2>运行概览</h2><span id="sample-time" role="status"></span>
+    <select id="interval" aria-label="刷新周期"><option value="10">每 10 秒</option><option value="30">每 30 秒</option><option value="0">手动刷新</option></select>
+    <button id="reload">刷新</button>
+  </div>
+  <p id="home-warning" role="alert" hidden></p>
+  <div id="totals"></div>
+  <div id="charts"></div>
+  <section class="panel broker-panel"><h2>Broker 明细</h2><div id="nodes"></div></section>
+</section>
+<section class="panel" id="operations" hidden>
 <div class="bar">
   <h2 id="title"></h2><span id="count"></span>
   <div id="toolbar" hidden>

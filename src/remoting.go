@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -33,6 +34,7 @@ func (c command) MarshalJSON() ([]byte, error) {
 }
 
 type reply struct {
+	Remark    string
 	Code      int
 	Opaque    int
 	ExtFields map[string]string
@@ -41,7 +43,14 @@ type reply struct {
 
 type brokerError int
 
-func (code brokerError) Error() string { return fmt.Sprintf("RocketMQ 返回错误码 %d", code) }
+var errCredentials = errors.New("ACL 账号或密码无效，或账号已禁用")
+
+func (code brokerError) Error() string {
+	if code == 16 {
+		return "Broker 拒绝访问，请核对 ACL 权限"
+	}
+	return fmt.Sprintf("RocketMQ 返回错误码 %d", code)
+}
 
 const maxFrame = 32 << 20
 const protocolVersion = 513
@@ -88,6 +97,14 @@ func invoke(ctx context.Context, env environment, addr string, code int, fields 
 	}
 	result.body = frame[4+size:]
 	if result.Code != 0 {
+		if result.Code == 16 && (strings.Contains(result.Remark, "check signature failed") ||
+			strings.Contains(result.Remark, "User:"+env.AccessKey+" is disabled") ||
+			strings.Contains(result.Remark, "User:"+env.AccessKey+" is not found")) {
+			if cancel, ok := ctx.Value(authCancelKey{}).(context.CancelCauseFunc); ok {
+				cancel(errCredentials)
+			}
+			return reply{}, errCredentials
+		}
 		return result, brokerError(result.Code)
 	}
 	switch code {
@@ -108,6 +125,9 @@ func signedFields(env environment, fields map[string]string, body []byte) map[st
 	result := make(map[string]string, len(fields)+2)
 	for key, value := range fields {
 		result[key] = value
+	}
+	if env.AccessKey == "" {
+		return result
 	}
 	result["AccessKey"] = env.AccessKey
 	keys := make([]string, 0, len(result))
@@ -130,6 +150,9 @@ func (env environment) nameserver(ctx context.Context, code int, fields map[stri
 		response, err := invoke(ctx, env, addr, code, fields, nil)
 		if err == nil {
 			return response, nil
+		}
+		if errors.Is(err, errCredentials) {
+			return reply{}, err
 		}
 		last = err
 	}

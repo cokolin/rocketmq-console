@@ -10,9 +10,10 @@
 <body class="login">
 <form class="panel" method="post" autocomplete="off">
   <h1>RocketMQ 管理台</h1>
-  <label>用户名<input name="username" required autofocus autocomplete="off"></label>
-  <label>密码<input name="password" type="password" required autocomplete="off"></label>
-  <button>登录</button>
+  <label>环境<select name="environment" required></select></label>
+  <label>ACL 用户名<input name="username" required autofocus autocomplete="off"></label>
+  <label>ACL 密码<input name="password" type="password" required autocomplete="off"></label>
+  <button disabled>登录</button>
   <div role="alert" id="status"></div>
 </form>
 </body>

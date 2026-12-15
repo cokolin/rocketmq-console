@@ -56,10 +56,10 @@ const pages = {
     ["acl-update", "修改授权", ["broker", "username", "resources", "actions", "sourceIps", "decision"], true]]
 };
 let environments = [];
-async function call(payload, signal) {
+async function call(payload, signal, background = false) {
   const response = await fetch("/api/operation", {
     method: "POST",
-    headers: {"Content-Type": "application/json", "X-Console-Request": "console"},
+    headers: {"Content-Type": "application/json", "X-Console-Request": "console", "X-Console-Background": background ? "1" : "0"},
     body: JSON.stringify(payload),
     signal
   });
@@ -69,9 +69,9 @@ async function call(payload, signal) {
   return body;
 }
 
-const env = () => environments.find(item => item.id === el("environment").value);
+const env = () => environments[0];
 const dialog = el("dialog");
-let page = "集群", topology = {}, rows = [], version = 0, detailVersion = 0;
+let page = "首页", topology = {}, rows = [], version = 0, detailVersion = 0;
 let pending, previous, cursor, saving = false, loadingTypes = false;
 
 function node(tag, text, className) {
@@ -193,6 +193,10 @@ async function selectPage(name, selected = "") {
   const signal = pending.signal;
   const read = (action,data) => request(action,data,signal);
   for (const tab of el("tabs").children) tab.setAttribute("aria-current",tab.textContent === page ? "page":"false");
+  stopOverview();
+  el("home").hidden = page !== "首页";
+  el("operations").hidden = page === "首页";
+  if (page === "首页") return startOverview(signal);
   const cluster = page === "集群", topics = page === "Topic", messages = page === "消息";
   const scope = el("scope");
   el("title").textContent = name;
@@ -561,20 +565,36 @@ async function initialize() {
   if (response.status === 401) return showLogin();
   if (!response.ok) throw Error("读取环境失败");
   environments = await response.json();
-  choices(el("environment"),environments.map(e=>[e.id,e.label]));
-  choices(el("kind"),[["","全部类型"],...fields.messageType[1],"UNSPECIFIED"]);
-  for (const name of Object.keys(pages)) el("tabs").append(button(name,()=>selectPage(name),"tab"));
-  el("environment").onchange = ()=>{
-    el("mode").textContent = env().writable ? "可写":"只读";
-    selectPage(page);
+  el("account").textContent = env().username;
+  el("switch").textContent = env().label+" ▾";
+  el("switch").onclick = () => {
+    if (confirm("切换环境将登出当前账号，是否继续？")) logout();
   };
+  el("mode").textContent = env().writable ? "按 ACL 授权":"只读";
+  choices(el("kind"),[["","全部类型"],...fields.messageType[1],"UNSPECIFIED"]);
+  for (const name of ["首页",...Object.keys(pages)]) el("tabs").append(button(name,()=>selectPage(name),"tab"));
   el("refresh").onclick = ()=>selectPage(page,page === "消息" ? el("fields").querySelector("select")?.value : el("scope").value);
   el("scope").onchange = ()=>selectPage(page,el("scope").value);
   el("search").oninput = el("show-system").onchange = el("kind").onchange = render;
   el("close").onclick = ()=>dialog.close();
   dialog.oncancel = e=>{ if (saving) e.preventDefault(); };
   dialog.onclose = ()=>{ ++detailVersion; el("inputs").replaceChildren(); };
-  el("environment").onchange();
+  // A manual-refresh or inactive tab should also leave the console after expiry.
+  async function checkSession() {
+    if (document.hidden) return;
+    try {
+      const res = await fetch("/api/environments");
+      if (res.status === 401) return showLogin();
+      if (!res.ok) return;
+      const [active] = await res.json();
+      if (active.id !== env().id || active.username !== env().username) location.reload();
+    } catch {
+      // Temporary network errors do not establish that the session expired.
+    }
+  }
+  setInterval(checkSession, 30000);
+  document.addEventListener("visibilitychange", checkSession);
+  selectPage(page);
 }
 
 function showLogin() {
@@ -583,12 +603,16 @@ function showLogin() {
 }
 
 const logoutChannel = new BroadcastChannel("rocketmq-console-logout");
-logoutChannel.onmessage = showLogin;
+logoutChannel.onmessage = event => {
+  if (event.data === "login") location.reload();
+  else showLogin();
+};
 window.addEventListener("pagehide", () => { document.body.hidden = true; });
 window.addEventListener("pageshow", event => {
   if (event.persisted) location.reload();
 });
-el("logout").onclick = async () => {
+el("logout").onclick = logout;
+async function logout() {
   el("logout").disabled = true;
   try {
     const response = await fetch("/api/logout", {
@@ -603,4 +627,4 @@ el("logout").onclick = async () => {
   }
 };
 
-initialize().catch(err=>{el("status").textContent = err.message;});
+initialize().catch(err=>{el("operations").hidden = false; el("status").textContent = err.message;});

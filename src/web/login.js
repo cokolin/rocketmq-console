@@ -2,7 +2,18 @@
 const form = document.querySelector("form");
 const submit = form.querySelector("button");
 const statusText = document.getElementById("status");
+async function loadOptions() {
+  const response = await fetch("/api/login-options");
+  if (!response.ok) throw Error();
+  const selected = new URLSearchParams(location.search).get("env");
+  for (const item of await response.json()) {
+    const match = selected === item.id;
+    form.elements.environment.add(new Option(item.label, item.id, match, match));
+  }
+  submit.disabled = false;
+}
 window.addEventListener("pageshow", () => form.reset());
+loadOptions().catch(()=>{ statusText.textContent = "读取环境失败，请刷新重试"; });
 form.onsubmit = async event => {
   event.preventDefault();
   submit.disabled = true;
@@ -15,10 +26,13 @@ form.onsubmit = async event => {
     });
     if (response.status === 204) {
       form.reset();
+      const channel = new BroadcastChannel("rocketmq-console-logout");
+      channel.postMessage("login");
+      channel.close();
       location.replace("/");
       return;
     }
-    statusText.textContent = "登录失败，请检查用户名和密码";
+    statusText.textContent = (await response.json()).error || "登录失败";
   } catch {
     statusText.textContent = "连接失败，请重试";
   }
