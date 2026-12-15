@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RocketMQ 管理台</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><h1>RocketMQ <span>管理台</span></h1><label>环境 <select id="environment"></select></label><span id="mode"></span></header>
+<main>
+<nav id="tabs" aria-label="管理功能"></nav>
+<section class="panel">
+<h2 id="title"></h2>
+<label>操作 <select id="operation"></select></label>
+<form id="command"><div id="fields"></div><button id="submit">执行</button><button type="button" id="next" hidden>下一页</button></form>
+</section>
+<section class="panel"><h2>结果</h2><p id="status" role="status"></p><div id="results"></div></section>
+</main>
+</body>
+</html>

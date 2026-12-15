@@ -1,0 +1,62 @@
+# RocketMQ 管理台
+
+后端使用 Go 和标准库 HTTP Server，通过 RocketMQ 5.5.0 Remoting 协议执行管理请求。前端用原生 HTML、CSS 和 JavaScript，编译时嵌入同一个 Go 二进制文件。镜像打包为 tar，由 Docker Compose 启动单个容器并使用 host 网络。运行时镜像基于 scratch，配置从宿主机文件读取。
+
+## Debian 部署
+
+镜像包面向 Linux x86_64（amd64）。将 `rocketmq-console-linux-amd64.tar`、本目录的 [docker-compose.yml](docker-compose.yml) 和 [config.example.json](config.example.json) 上传到 Debian 的 `/data/docker/rocketmq-console`。从该目录执行以下命令。
+
+~~~bash
+cd /data/docker/rocketmq-console
+sudo docker load -i rocketmq-console-linux-amd64.tar
+
+sudo install -d -m 0750 /data/rocketmq/console
+if ! sudo test -f /data/rocketmq/console/config.json; then
+  sudo install -m 0600 -o 10001 -g 10001 ./config.example.json /data/rocketmq/console/config.json
+fi
+sudoedit /data/rocketmq/console/config.json
+
+sudo docker compose config --quiet
+sudo docker compose up -d
+sudo docker compose logs console
+~~~
+
+Compose 使用导入的 `rocketmq-console:1.0.0` 镜像。配置文件归容器内的 UID 10001 所有。更新镜像时重新导入 tar 包并运行 `sudo docker compose up -d`。单独修改配置文件后运行 `sudo docker compose up -d --force-recreate console`，让容器重新挂载该文件。
+
+| 配置项 | 同机部署时填写的值 |
+| --- | --- |
+| `bindAddress`、`port` | `127.0.0.1`、`18084`，通过 SSH 转发访问 |
+| `username`、`password` | Web 账号默认 `operator`，自行设置 Web 登录密码 |
+| `environments[].id`、`label` | `local`、`Local`，分别是环境标识和页面显示名称 |
+| `environments[].nameservers` | 同机填 `127.0.0.1:9876`。分机部署时填可达的 NameServer 地址，同一环境多个地址用英文逗号分隔 |
+| `environments[].accessKey`、`secretKey` | 填 Broker 上实际配置的 ACL 账号和密码 |
+| `environments[].writable` | 模板使用 `false`，仅允许查询。设置 `true` 后允许管理台执行写操作 |
+
+管理台宿主机需要访问 NameServer 和它返回的 Broker 地址。需要管理生产环境时，在 `environments` 增加一条独立记录，填写生产的 NameServer 和 ACL 凭据。
+
+在办公电脑执行 `ssh -N -L 18084:127.0.0.1:18084 用户名@Debian主机`，浏览器访问 `http://127.0.0.1:18084`。通过反向代理开放时使用 HTTPS。
+
+## 操作范围
+
+| 页面 | 操作范围 |
+| --- | --- |
+| 集群 | 拓扑、Broker 运行指标和常用配置 |
+| Topic | 列表、路由、配置、新增、修改和按集群删除。新增和修改每次选择一台主 Broker，可指定队列数、读写权限和消息类型 |
+| 消费组 | 按 Broker 查看、新增、修改和删除，查看在线连接、订阅关系、位点和积压。删除可选择清理位点 |
+| 生产者 | 按 Broker 查看在线生产者组和连接 |
+| 消息 | 按 Topic 和 Key 或 ID 查询，按 Topic、Broker 名称、队列 ID 和时间范围分页。查询展示属性和消息体的前 8 KiB |
+| ACL | 按 Broker 查看 ACL 2.0 用户与授权，修改用户类型、状态、密码和资源授权 |
+
+时间范围查询使用独立的 `rocketmq-console-query` 消费组，每页最多 20 条。先在集群创建该消费组，并为配置的 ACL 账号授予相应 Topic 和消费组读取权限。工具读取指定队列，使用查询返回的位点继续翻页。Topic 路由页可查询 Broker 名称和队列数。按 Key 查询使用 RocketMQ 消息索引。
+
+联调时可使用专用 Topic 和消费组依次验证 CRUD、发一条有 Key 的消息验证三种查询、核对生产者连接，并用临时 ACL 用户验证状态和授权修改。生产环境使用单独配置的 ACL 账号。 [RocketMQ 管理工具](https://rocketmq.apache.org/docs/cli-admin-tool/) · [ACL 2.0](https://rocketmq.apache.org/docs/bestPractice/06access/)
+
+## 本地构建
+
+在项目根目录运行以下命令。生成的镜像标签与 Compose 配置一致。
+
+~~~bash
+go test ./...
+docker build --platform linux/amd64 -t rocketmq-console:1.0.0 .
+docker save -o rocketmq-console-linux-amd64.tar rocketmq-console:1.0.0
+~~~

@@ -1,0 +1,16 @@
+{
+  "bindAddress": "127.0.0.1",
+  "port": 18084,
+  "username": "operator",
+  "password": "REPLACE_WITH_CONSOLE_PASSWORD",
+  "environments": [
+    {
+      "id": "local",
+      "label": "Local",
+      "nameservers": "127.0.0.1:9876",
+      "accessKey": "REPLACE_WITH_BROKER_ACCESS_KEY",
+      "secretKey": "REPLACE_WITH_BROKER_SECRET_KEY",
+      "writable": false
+    }
+  ]
+}
