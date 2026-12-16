@@ -1,19 +1,37 @@
 #requires -Version 7.3
-param([string]$v)
+param(
+    [string]$v,
+    [string]$github_token_env = 'GITHUB_TOKEN',
+    [string]$gitee_token_env = 'GITEE_TOKEN'
+)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($args.Count -or $v -cnotmatch '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-    throw '用法：./release.ps1 -v 1.0.0'
+    throw '用法：./release.ps1 -v 1.0.0 [-github_token_env NAME] [-gitee_token_env NAME]'
 }
 $number = $v.TrimStart('v')
 $tag = "v$number"
 $repo = 'cokolin/rocketmq-console'
 $title = "RocketMQ Console $tag"
 $files = @('rocketmq-console-linux-amd64.tar','config.example.toml','docker-compose.yml','SHA256SUMS')
+function Get-ReleaseCredentialValue([string]$Name, [bool]$Explicit) {
+    if ($Name -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z') {
+        throw '请提供有效的环境变量名'
+    }
+    $value = [Environment]::GetEnvironmentVariable($Name, 'Process')
+    if ($Explicit -and [string]::IsNullOrWhiteSpace($value)) {
+        throw '指定的令牌环境变量为空，请检查当前 PowerShell 进程的环境变量'
+    }
+    return $value
+}
+
+if ($github_token_env -eq $gitee_token_env) { throw '两个平台必须使用不同的令牌变量' }
+$githubToken = Get-ReleaseCredentialValue $github_token_env ($PSBoundParameters.ContainsKey('github_token_env'))
+$giteeToken = Get-ReleaseCredentialValue $gitee_token_env ($PSBoundParameters.ContainsKey('gitee_token_env'))
 $platforms = @(
-    @{ Remote='origin'; HostName='github.com'; Api="https://api.github.com/repos/$repo/releases"; Token=$env:GITHUB_TOKEN },
-    @{ Remote='gitee'; HostName='gitee.com'; Api="https://gitee.com/api/v5/repos/$repo/releases"; Token=$env:GITEE_TOKEN }
+    @{ Remote='origin'; HostName='github.com'; Api="https://api.github.com/repos/$repo/releases"; Token=$githubToken },
+    @{ Remote='gitee'; HostName='gitee.com'; Api="https://gitee.com/api/v5/repos/$repo/releases"; Token=$giteeToken }
 )
 
 function New-ConsolePackage {
@@ -73,8 +91,8 @@ function Publish-ConsolePackage($platform) {
             $uri = "https://uploads.github.com/repos/$repo/releases/$($release.id)/assets?name=$file"
             $asset = Invoke-ReleaseAPI @{ Uri=$uri; Method='Post'; Headers=$headers; InFile=$item.FullName; ContentType='application/octet-stream' }
         } else {
-            $form = @{ access_token=$platform.Token; file=$item }
-            $asset = Invoke-ReleaseAPI @{ Uri="$api/$($release.id)/attach_files"; Method='Post'; Form=$form }
+            $form = @{ file=$item }
+            $asset = Invoke-ReleaseAPI @{ Uri="$api/$($release.id)/attach_files"; Method='Post'; Headers=$headers; Form=$form }
         }
         if (!$asset.id -and !$asset.browser_download_url) { throw "附件上传未确认 $file" }
         Write-Host "$($platform.HostName) 已上传 $file"
@@ -84,7 +102,7 @@ function Publish-ConsolePackage($platform) {
 Push-Location $PSScriptRoot
 try {
     if (git status --porcelain) { throw '请先提交或暂存到 stash，确保发布内容与 HEAD 一致' }
-    if (!$env:GITHUB_TOKEN -and !$env:GITEE_TOKEN) { throw '请配置 GITHUB_TOKEN 或 GITEE_TOKEN' }
+    if (!$githubToken -and !$giteeToken) { throw '请配置至少一个平台的发布令牌' }
     $head = git rev-parse HEAD
     foreach ($p in $platforms) {
         if ([string]::IsNullOrWhiteSpace($p.Token)) { continue }
