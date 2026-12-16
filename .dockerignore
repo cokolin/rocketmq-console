@@ -1,5 +1,7 @@
 config.json
+config.toml
 .env
 .git
 rocketmq-console-linux-amd64.tar
 .local/
+target/

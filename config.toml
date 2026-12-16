@@ -1,0 +1,22 @@
+# 监听地址和端口。远程访问请使用 HTTPS 反向代理。
+bindAddress = "127.0.0.1"
+port = 18084
+
+# 可选，以下是 Web 会话空闲分钟数与最长小时数的默认值。
+# sessionIdleTimeoutMinutes = 30
+# sessionMaxLifetimeHours = 12
+
+# MCP 全局开关，仅控制 /mcp/{环境}。ACL 凭据由客户端提供。
+[mcp]
+enabled = false
+
+# 每个环境独立配置。表名中的环境名对应 路径 /mcp/{环境}，writable 仅控制 Web 写入。
+# MCP 权限可选 read、create、update、delete、admin、all，空数组禁用该环境。
+
+[envs.local]
+label = "Local"
+nameservers = "127.0.0.1:9876"
+writable = false
+
+[envs.local.mcp]
+permissions = ["read"]

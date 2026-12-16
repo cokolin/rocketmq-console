@@ -33,10 +33,10 @@ func TestRemoteMCP(t *testing.T) {
 	}
 	h := handler(true)
 	request := func(id, method, params string) *http.Request {
-		r := httptest.NewRequest("POST", "http://console.test/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
+		r := httptest.NewRequest("POST", "http://console.test/mcp/"+id, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
-		r.Header.Set("X-Env", id)
+
 		r.Header.Set("X-Access-Key", "tester")
 		r.Header.Set("X-Secret-Key", "fake-credential")
 		return r
@@ -53,18 +53,19 @@ func TestRemoteMCP(t *testing.T) {
 	}
 	list := func(id string) *http.Request { return request(id, "tools/list", "{}") }
 	check(handler(false), list("sit"), 404, "")
-	for _, id := range []string{"", "bad", "off"} {
+	for _, id := range []string{"bad", "off"} {
 		check(h, list(id), 403, "")
 	}
-	r := list("sit")
-	r.Header.Del("X-Env")
+	check(h, list(""), 404, "")
+	check(h, list("sit/extra"), 404, "")
+	r := list("idc")
+	r.Header.Set("X-Env", "sit")
 	r.Header.Set("X-Environment-Id", "sit")
-	check(h, r, 200, "topic-delete")
-	r.Header.Set("X-Env", "idc")
-	check(h, r, 403, "")
-	r = list("sit")
-	r.Header.Add("X-Env", "idc")
-	check(h, r, 403, "")
+	if strings.Contains(check(h, r, 200, "topic-create"), "topic-delete") {
+		t.Fatal("header overrode path")
+	}
+	r.URL.Path = "/mcp"
+	check(h, r, 404, "")
 	r = list("sit")
 	r.Header.Set("Origin", "https://other.invalid")
 	check(h, r, 403, "")

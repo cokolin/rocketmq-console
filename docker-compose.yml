@@ -2,17 +2,17 @@
 # sudo mkdir -p /data/docker/rocketmq-console
 # sudo install -d -m 0750 /data/rocketmq/console
 #
-# 2. 将 docker-compose.yml、rocketmq-console-linux-amd64.tar 和 config.json
+# 2. 将 docker-compose.yml、rocketmq-console-linux-amd64.tar 和 config.toml
 # 上传到 /data/docker/rocketmq-console，再导入镜像。
 # sudo docker load -i /data/docker/rocketmq-console/rocketmq-console-linux-amd64.tar
 #
 # 3. 首次部署时安装配置文件，设置所有者为容器用户 10001:10001，权限为 0600。
 # 已有配置时保留原文件。按环境核对 NameServer 地址和监听地址。
-# if ! sudo test -e /data/rocketmq/console/config.json
+# if ! sudo test -e /data/rocketmq/console/config.toml
 # then
-#   sudo install -m 0600 -o 10001 -g 10001 /data/docker/rocketmq-console/config.json /data/rocketmq/console/config.json
+#   sudo install -m 0600 -o 10001 -g 10001 /data/docker/rocketmq-console/config.toml /data/rocketmq/console/config.toml
 # fi
-# sudo -e /data/rocketmq/console/config.json
+# sudo -e /data/rocketmq/console/config.toml
 #
 # 4. 校验 Compose 配置并启动
 # sudo docker compose -f /data/docker/rocketmq-console/docker-compose.yml config --quiet
@@ -31,8 +31,8 @@ services:
       GOMEMLIMIT: 128MiB
     volumes:
       - type: bind
-        source: /data/rocketmq/console/config.json
-        target: /app/config.json
+        source: /data/rocketmq/console/config.toml
+        target: /app/config.toml
         read_only: true
         bind:
           create_host_path: false

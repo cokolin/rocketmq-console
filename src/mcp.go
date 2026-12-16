@@ -155,8 +155,9 @@ func singleHeader(r *http.Request, key string) string {
 func consoleHandler(enabled bool, web http.Handler, envs map[string]environment, slots chan struct{}, verify func(context.Context, environment) error, run operationFunc) http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/", web)
+	root.Handle("/mcp", http.NotFoundHandler())
+	root.Handle("/mcp/", http.NotFoundHandler())
 	if !enabled {
-		root.Handle("/mcp", http.NotFoundHandler())
 		return root
 	}
 	handlers := map[string]http.Handler{}
@@ -172,7 +173,7 @@ func consoleHandler(enabled bool, web http.Handler, envs map[string]environment,
 		}
 		handlers[id] = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	}
-	root.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+	root.HandleFunc("/mcp/{env}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if len(r.Header.Values("Origin")) != 0 {
 			w.WriteHeader(403)
@@ -183,11 +184,9 @@ func consoleHandler(enabled bool, web http.Handler, envs map[string]environment,
 			w.WriteHeader(405)
 			return
 		}
-		id := singleHeader(r, "X-Env")
-		if len(r.Header.Values("X-Env")) == 0 {
-			id = singleHeader(r, "X-Environment-Id")
-		} else if len(r.Header.Values("X-Environment-Id")) != 0 {
-			w.WriteHeader(http.StatusForbidden)
+		id := r.PathValue("env")
+		if strings.Contains(id, "/") {
+			http.NotFound(w, r)
 			return
 		}
 		handler := handlers[id]

@@ -4,17 +4,17 @@
 
 ## Debian 部署
 
-镜像包面向 Linux x86_64（amd64）。将 `rocketmq-console-linux-amd64.tar`、本目录的 [docker-compose.yml](docker-compose.yml) 和 [config.json](config.json) 上传到 Debian 的 `/data/docker/rocketmq-console`。从该目录执行以下命令。
+镜像包面向 Linux x86_64（amd64）。将 `rocketmq-console-linux-amd64.tar`、本目录的 [docker-compose.yml](docker-compose.yml) 和 [config.toml](config.toml) 上传到 Debian 的 `/data/docker/rocketmq-console`。从该目录执行以下命令。
 
 ~~~bash
 cd /data/docker/rocketmq-console
 sudo docker load -i rocketmq-console-linux-amd64.tar
 
 sudo install -d -m 0750 /data/rocketmq/console
-if ! sudo test -f /data/rocketmq/console/config.json; then
-  sudo install -m 0600 -o 10001 -g 10001 ./config.json /data/rocketmq/console/config.json
+if ! sudo test -f /data/rocketmq/console/config.toml; then
+  sudo install -m 0600 -o 10001 -g 10001 ./config.toml /data/rocketmq/console/config.toml
 fi
-sudoedit /data/rocketmq/console/config.json
+sudoedit /data/rocketmq/console/config.toml
 
 sudo docker compose config --quiet
 sudo docker compose up -d
@@ -25,7 +25,7 @@ sudo docker compose logs console
 
 选择环境后使用该环境的 RocketMQ ACL 2.0 用户名和密码登录。Console 向 NameServer 查询拓扑，使用当前用户的签名读取主 Broker 运行指标，并确认该接口拒绝匿名访问。请在所有相关 Broker 启用认证和授权，确保 Console 来源 IP 不在免认证范围内。仅有特定 Topic 或消费组权限的账号可能没有运行指标读取权限，无法登录。管理台不提供额外的命名空间隔离，集群列表和指标的可见范围由服务端接口决定。
 
-升级时从服务器上的配置删除顶层 `username`、`password` 和环境中的 `accessKey`、`secretKey`。旧凭据字段会被忽略。请保留环境地址和写入设置，参考 [config.json](config.json)。更新镜像后运行 `sudo docker compose up -d --force-recreate console`。本机调试可运行 `go run ./src -config config.json`。
+仅支持 TOML。升级时先备份旧文件，使用新模板填写环境和权限，同步替换 Compose 挂载配置。ACL 用户名和密码只在请求时提供。请保留环境地址和写入设置，参考 [config.toml](config.toml)。更新镜像后运行 `sudo docker compose up -d --force-recreate console`。本机调试可运行 `go run ./src -config config.toml`。
 
 凭据仅用于当前环境的服务端内存会话。浏览器保存随机会话 Cookie。点击登出、切换环境或重启服务后需重新登录。后台图表轮询不延长空闲有效期。过期会话立即拒绝访问，服务端每 30 秒清理过期记录。
 
@@ -34,59 +34,61 @@ sudo docker compose logs console
 | `bindAddress`、`port` | `127.0.0.1`、`18084`，通过 SSH 转发访问 |
 | `sessionIdleTimeoutMinutes` | 可选，空闲超时默认 30 分钟 |
 | `sessionMaxLifetimeHours` | 可选，最长会话默认 12 小时 |
-| `environments[].id`、`label` | `local`、`Local`，分别是环境标识和页面显示名称 |
-| `environments[].nameservers` | 同机填 `127.0.0.1:9876`。分机部署时填可达的 NameServer 地址，同一环境多个地址用英文逗号分隔 |
-| `environments[].writable` | 可选，省略或设为 `false` 时只读。设为 `true` 时写入仍需 Broker 授权 |
+| `envs.local`、`label` | `local`、`Local`，表名提供环境标识，label 提供页面显示名称。登录页优先展示 sit，其他环境按名称排序 |
+| `envs.local.nameservers` | 同机填 `127.0.0.1:9876`。分机部署时填可达的 NameServer 地址，同一环境多个地址用英文逗号分隔 |
+| `envs.local.writable` | 可选，省略或设为 `false` 时只读。设为 `true` 时写入仍需 Broker 授权 |
 
-管理台宿主机需要访问 NameServer 和它返回的 Broker 地址。需要管理生产环境时，在 `environments` 增加一条独立记录，填写生产的 NameServer 地址。
+管理台宿主机需要访问 NameServer 和它返回的 Broker 地址。需要管理生产环境时，增加 `[envs.idc]` 表，填写生产的 NameServer 地址。
 
 在办公电脑执行 `ssh -N -L 18084:127.0.0.1:18084 用户名@Debian主机`，浏览器访问 `http://127.0.0.1:18084`。通过反向代理开放时使用 HTTPS。
 
 ## 远程 MCP
 
-Console 在同一进程和端口提供无状态 Streamable HTTP 端点 `POST /mcp`。默认关闭，不需要本地常驻进程。
-在宿主机 `/data/rocketmq/console/config.json` 中配置总开关和各环境权限，保留原有监听地址、端口和实际 NameServer 地址。以下示例只允许 IDC 创建 Topic 和消费组，SIT 开放所有工具。
+Console 在同一进程和端口提供无状态 Streamable HTTP 端点 `POST /mcp/{环境}`。默认关闭，不需要本地常驻进程。
+在宿主机 `/data/rocketmq/console/config.toml` 中配置总开关和各环境权限，保留原有监听地址、端口和实际 NameServer 地址。以下示例只允许 IDC 创建 Topic 和消费组，SIT 开放所有工具。
 
-```json
-{
-  "bindAddress": "127.0.0.1",
-  "port": 18084,
-  "mcp": { "enabled": true },
-  "environments": [
-    {
-      "id": "idc", "label": "生产", "nameservers": "idc.example.com:9876",
-      "writable": false, "mcp": { "permissions": ["create"] }
-    },
-    {
-      "id": "sit", "label": "测试", "nameservers": "sit.example.com:9876",
-      "writable": true, "mcp": { "permissions": ["all"] }
-    }
-  ]
-}
+```toml
+bindAddress = "127.0.0.1"
+port = 18084
+
+[mcp]
+enabled = true
+
+[envs.idc]
+label = "生产"
+nameservers = "idc.example.com:9876"
+writable = false
+[envs.idc.mcp]
+permissions = ["create"]
+
+[envs.sit]
+label = "测试"
+nameservers = "sit.example.com:9876"
+writable = true
+[envs.sit.mcp]
+permissions = ["all"]
 ```
 
 - `writable` 只控制 Web。MCP 省略权限或配置空数组时禁止访问该环境。权限可组合，未知权限会阻止启动。
 - `create` 仅提供 `topic-create` 和 `group-create`，需要指定主 Broker 地址。需要查询时显式添加 `read`，它也包含消息内容、用户列表和授权查询。
 - `update` 和 `delete` 分别允许修改、删除 Topic 或消费组。`admin` 允许管理用户及授权。`all` 包含以上所有操作。只给受信任的账号开放管理权限。
 - 每次请求都使用请求头中的 ACL 凭据验证 Broker 并签名，不使用 Web Cookie。账号需要读运行指标和相应操作权限，创建前还需要查询资源是否存在。Broker 必须开启认证。避免多个管理端并发创建同名资源，存在性检查与写入分两次执行。
-- 只允许受信任的客户端访问。远程使用 HTTPS 反向代理，限制来源网络，保留下面三个请求头，禁用请求头和请求体日志。带 Origin 的浏览器请求会被拒绝。环境 ID 用于路由，请给不同环境分配不同的凭据。
+- 只允许受信任的客户端访问。远程使用 HTTPS 反向代理，限制来源网络，保留下面两个 ACL 请求头，禁用请求头和请求体日志。带 Origin 的浏览器请求会被拒绝。环境 ID 用于路由，请给不同环境分配不同的凭据。
 - 修改后重启 Console。首次使用需部署包含 MCP 的镜像。旧版镜像不包含此端点。
 
 [Codex MCP 配置](https://developers.openai.com/codex/mcp/)示例，替换 URL，并确保启动 Codex 的进程能读取对应环境变量。
 
 ```toml
 [mcp_servers.rocketmq_sit]
-url = "https://console.example.com/mcp"
-http_headers = { "X-Env" = "sit" }
+url = "https://console.example.com/mcp/sit"
 env_http_headers = { "X-Access-Key" = "SIT_SS_ROCKETMQ_USERNAME", "X-Secret-Key" = "SIT_SS_ROCKETMQ_PASSWORD" }
 
 [mcp_servers.rocketmq_idc]
-url = "https://console.example.com/mcp"
-http_headers = { "X-Env" = "idc" }
+url = "https://console.example.com/mcp/idc"
 env_http_headers = { "X-Access-Key" = "IDC_SS_ROCKETMQ_USERNAME", "X-Secret-Key" = "IDC_SS_ROCKETMQ_PASSWORD" }
 ```
 
-环境请求头使用 `X-Env`，值与环境 ID 一致。旧客户端可继续单独使用 `X-Environment-Id`。同时发送两种请求头会返回 403。
+环境由 URL 决定。例如 `[envs.sit]` 对应 `/mcp/sit`。旧客户端请更新 URL 并删除环境请求头，单独访问 `/mcp` 返回 404。
 
 连接后先检查 `tools/list`。上例中 IDC 只应显示两个创建工具。所有业务参数使用字符串，时间使用 RFC 3339，环境和连接凭据只能由请求头提供。
 
@@ -109,8 +111,8 @@ env_http_headers = { "X-Access-Key" = "IDC_SS_ROCKETMQ_USERNAME", "X-Secret-Key"
 
 ### 升级与验收
 
-1. 已部署的实例先备份宿主机配置。导入新镜像后，将上文的 `mcp` 总开关及各环境的权限合并进 `/data/rocketmq/console/config.json`。首次安装脚本会保留已有配置。
-2. 在 Compose 目录执行 `sudo docker compose up -d --force-recreate console`。反向代理应将 `/mcp` 原样转发到 Console，禁止缓存。
+1. 已部署的实例先备份宿主机配置。导入新镜像后，将上文的 `mcp` 总开关及各环境的权限合并进 `/data/rocketmq/console/config.toml`。首次安装脚本会保留已有配置。
+2. 在 Compose 目录执行 `sudo docker compose up -d --force-recreate console`。反向代理应将 `/mcp/` 下的路径原样转发到 Console，禁止缓存。
 3. 连接 MCP 后分别列出两个环境的工具。使用示例配置时，SIT 有 25 个工具，IDC 有 2 个。SIT 可调用 `clusters` 并核对主 Broker 地址，不需要创建测试资源。
 4. 如果工具未显示，检查 HTTP 状态。404 表示端点未启用或路径错误，401 表示凭据缺失或无效，403 需检查环境、权限和 Origin，502 需检查 NameServer、Broker 及 ACL 验证。直接用浏览器 GET 请求会返回 405 或 403。
 
@@ -133,10 +135,5 @@ env_http_headers = { "X-Access-Key" = "IDC_SS_ROCKETMQ_USERNAME", "X-Secret-Key"
 
 ## 本地构建
 
-在项目根目录运行以下命令。生成的镜像标签与 Compose 配置一致。
-
-~~~bash
-go test ./...
-docker build --platform linux/amd64 -t rocketmq-console:1.0.0 .
-docker save -o rocketmq-console-linux-amd64.tar rocketmq-console:1.0.0
-~~~
+Linux 或 WSL 环境安装 Go、Docker 后，在项目根目录运行 `bash build.sh`，完成测试、静态检查、Linux amd64 编译和镜像导出。编译文件位于 `target/bin/`，发布文件位于 `target/`，用 `sha256sum -c SHA256SUMS` 校验镜像。部署时无需上传 bin 目录。
+发布包的 config.example.toml 是安全默认模板，首次部署复制为 config.toml 后按环境编辑。已有服务器请保留实际配置。

@@ -1,30 +1,36 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"io/fs"
 	"log"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 //go:embed web/*
 var assets embed.FS
 
 type environment struct {
-	ID          string
+	ID          string `toml:"-"`
 	Label       string
 	Nameservers string
-	AccessKey   string `json:"-"`
-	SecretKey   string `json:"-"`
+	AccessKey   string `json:"-" toml:"-"`
+	SecretKey   string `json:"-" toml:"-"`
 	Writable    bool
 	MCP         mcpPolicy
 }
@@ -35,8 +41,10 @@ type configuration struct {
 	Port                      int
 	SessionIdleTimeoutMinutes int
 	SessionMaxLifetimeHours   int
-	Environments              []environment
+	Envs                      map[string]environment
 }
+
+var environmentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 var writes = map[string]bool{
 	"topic-create": true, "topic-update": true, "topic-delete": true,
@@ -45,22 +53,29 @@ var writes = map[string]bool{
 }
 
 func main() {
-	file := flag.String("config", "/app/config.json", "configuration file")
+	file := flag.String("config", "/app/config.toml", "configuration file")
 	flag.Parse()
 	data, err := os.ReadFile(*file)
 	if err != nil {
 		log.Fatal("读取配置文件失败")
 	}
 	var cfg configuration
-	if json.Unmarshal(data, &cfg) != nil || cfg.Port < 1 || cfg.Port > 65535 ||
-		!configured(cfg.BindAddress) || len(cfg.Environments) == 0 || cfg.SessionIdleTimeoutMinutes < 0 || cfg.SessionIdleTimeoutMinutes > 525600 || cfg.SessionMaxLifetimeHours < 0 || cfg.SessionMaxLifetimeHours > 8760 {
+	if toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&cfg) != nil || cfg.Port < 1 || cfg.Port > 65535 ||
+		!configured(cfg.BindAddress) || len(cfg.Envs) == 0 || cfg.SessionIdleTimeoutMinutes < 0 || cfg.SessionIdleTimeoutMinutes > 525600 || cfg.SessionMaxLifetimeHours < 0 || cfg.SessionMaxLifetimeHours > 8760 {
 		log.Fatal("Web 配置不完整")
 	}
 	envs := make(map[string]environment)
-	public := make([]map[string]any, 0, len(cfg.Environments))
-	for _, env := range cfg.Environments {
+	public := make([]map[string]any, 0, len(cfg.Envs))
+	ids := slices.Sorted(maps.Keys(cfg.Envs))
+	if i := slices.Index(ids, "sit"); i > 0 {
+		copy(ids[1:i+1], ids[:i])
+		ids[0] = "sit"
+	}
+	for _, id := range ids {
+		env := cfg.Envs[id]
+		env.ID = id
 		if !env.MCP.valid() || !configured(env.ID) || !configured(env.Label) || len(addresses(env.Nameservers)) == 0 ||
-			envs[env.ID].ID != "" {
+			!environmentID.MatchString(id) {
 			log.Fatal("请核对环境名称、NameServer 配置")
 		}
 		for _, addr := range addresses(env.Nameservers) {
