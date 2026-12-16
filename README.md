@@ -77,14 +77,16 @@ Console 在同一进程和端口提供无状态 Streamable HTTP 端点 `POST /mc
 ```toml
 [mcp_servers.rocketmq_sit]
 url = "https://console.example.com/mcp"
-http_headers = { "X-Environment-Id" = "sit" }
+http_headers = { "X-Env" = "sit" }
 env_http_headers = { "X-Access-Key" = "SIT_SS_ROCKETMQ_USERNAME", "X-Secret-Key" = "SIT_SS_ROCKETMQ_PASSWORD" }
 
 [mcp_servers.rocketmq_idc]
 url = "https://console.example.com/mcp"
-http_headers = { "X-Environment-Id" = "idc" }
+http_headers = { "X-Env" = "idc" }
 env_http_headers = { "X-Access-Key" = "IDC_SS_ROCKETMQ_USERNAME", "X-Secret-Key" = "IDC_SS_ROCKETMQ_PASSWORD" }
 ```
+
+环境请求头使用 `X-Env`，值与环境 ID 一致。旧客户端可继续单独使用 `X-Environment-Id`。同时发送两种请求头会返回 403。
 
 连接后先检查 `tools/list`。上例中 IDC 只应显示两个创建工具。所有业务参数使用字符串，时间使用 RFC 3339，环境和连接凭据只能由请求头提供。
 

@@ -36,7 +36,7 @@ func TestRemoteMCP(t *testing.T) {
 		r := httptest.NewRequest("POST", "http://console.test/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
-		r.Header.Set("X-Environment-Id", id)
+		r.Header.Set("X-Env", id)
 		r.Header.Set("X-Access-Key", "tester")
 		r.Header.Set("X-Secret-Key", "fake-credential")
 		return r
@@ -57,7 +57,13 @@ func TestRemoteMCP(t *testing.T) {
 		check(h, list(id), 403, "")
 	}
 	r := list("sit")
-	r.Header.Add("X-Environment-Id", "idc")
+	r.Header.Del("X-Env")
+	r.Header.Set("X-Environment-Id", "sit")
+	check(h, r, 200, "topic-delete")
+	r.Header.Set("X-Env", "idc")
+	check(h, r, 403, "")
+	r = list("sit")
+	r.Header.Add("X-Env", "idc")
 	check(h, r, 403, "")
 	r = list("sit")
 	r.Header.Set("Origin", "https://other.invalid")

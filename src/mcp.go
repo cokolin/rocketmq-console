@@ -183,7 +183,13 @@ func consoleHandler(enabled bool, web http.Handler, envs map[string]environment,
 			w.WriteHeader(405)
 			return
 		}
-		id := singleHeader(r, "X-Environment-Id")
+		id := singleHeader(r, "X-Env")
+		if len(r.Header.Values("X-Env")) == 0 {
+			id = singleHeader(r, "X-Environment-Id")
+		} else if len(r.Header.Values("X-Environment-Id")) != 0 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		handler := handlers[id]
 		if handler == nil {
 			w.WriteHeader(403)
