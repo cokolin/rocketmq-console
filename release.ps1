@@ -77,7 +77,7 @@ function Publish-ConsolePackage($platform) {
         $release = Invoke-ReleaseAPI @{ Method='Post'; Uri=$api; Headers=$headers; ContentType='application/json'; Body=($body | ConvertTo-Json -Compress) }
     }
     if (!$release.id -or $release.tag_name -ne $tag) { throw 'Release 信息不完整' }
-    $assets = if ($github) { $release.assets } else { $release.assets.attachments }
+    $assets = if ($github) { $release.assets } else { Invoke-ReleaseAPI @{ Uri="$api/$($release.id)/attach_files"; Headers=$headers } }
     foreach ($file in $files) {
         $item = Get-Item -LiteralPath (Join-Path $package $file)
         $found = $assets | Where-Object { $_.name -ceq $file }
