@@ -137,3 +137,15 @@ env_http_headers = { "X-Access-Key" = "IDC_SS_ROCKETMQ_USERNAME", "X-Secret-Key"
 
 Linux 或 WSL 环境安装 Go、Docker 后，在项目根目录运行 `bash build.sh`，完成测试、静态检查、Linux amd64 编译和镜像导出。编译文件位于 `target/bin/`，发布文件位于 `target/`，用 `sha256sum -c SHA256SUMS` 校验镜像。部署时无需上传 bin 目录。
 发布包的 config.example.toml 是安全默认模板，首次部署复制为 config.toml 后按环境编辑。已有服务器请保留实际配置。
+
+## 发布 GitHub 和 Gitee 版本
+
+使用 PowerShell 7.3+、Git、Go 和 Docker。Windows 构建使用 WSL 中的 Docker。先提交全部发布改动，确认 origin 和 gitee 分别指向两个 cokolin/rocketmq-console 仓库，并已配置 Git 推送权限。在当前进程设置 GITHUB_TOKEN 和 GITEE_TOKEN，授予对应仓库发布权限，不要写入项目文件。
+
+```powershell
+./release.ps1 -v 1.0.0
+```
+
+脚本从当前 HEAD 构建，推送 v1.0.0 标签并在两个平台发布 Release，不推送分支。版本号写入镜像标签、MCP 服务信息和发布包内的 Compose。上传文件为 rocketmq-console-linux-amd64.tar、config.example.toml、docker-compose.yml 和 SHA256SUMS。模板来自仓库根目录的 config.toml，请确保其中没有私有配置。
+
+中断后在原提交上执行同一命令，保留 target/releases/v1.0.0，脚本复用本地版本包并跳过已有同名附件。不要将已有标签改指向其他提交。

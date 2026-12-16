@@ -12,6 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+var consoleVersion = "1.0.0"
+
 type mcpConfig struct{ Enabled bool }
 type mcpPolicy struct{ Permissions []string }
 
@@ -165,7 +167,7 @@ func consoleHandler(enabled bool, web http.Handler, envs map[string]environment,
 		if len(env.MCP.Permissions) == 0 || !env.MCP.valid() {
 			continue
 		}
-		server := mcp.NewServer(&mcp.Implementation{Name: "rocketmq-console", Version: "1.0.0"}, nil)
+		server := mcp.NewServer(&mcp.Implementation{Name: "rocketmq-console", Version: consoleVersion}, nil)
 		for _, spec := range consoleTools {
 			if env.MCP.allows(spec.grant) {
 				registerTool(server, spec, run)
