@@ -1,6 +1,6 @@
 # RocketMQ 管理台
 
-后端使用 Go 和标准库 HTTP Server，通过 RocketMQ 5.5.0 Remoting 协议执行管理请求。前端用原生 HTML、CSS 和 JavaScript，编译时嵌入同一个 Go 二进制文件。镜像打包为 tar，由 Docker Compose 启动单个容器并使用 host 网络。运行时镜像基于 scratch，配置从宿主机文件读取。
+通过 Web 界面或[远程 MCP](#远程-mcp) 管理 RocketMQ 5.5 集群。两个入口共用 Go 服务和 Remoting 客户端，MCP 权限按环境独立配置。前端用原生 HTML、CSS 和 JavaScript，编译时嵌入同一个 Go 二进制文件。镜像打包为 tar，由 Docker Compose 启动单个容器并使用 host 网络。运行时镜像基于 scratch，配置从宿主机文件读取。
 
 ## Debian 部署
 
@@ -41,6 +41,77 @@ sudo docker compose logs console
 管理台宿主机需要访问 NameServer 和它返回的 Broker 地址。需要管理生产环境时，在 `environments` 增加一条独立记录，填写生产的 NameServer 地址。
 
 在办公电脑执行 `ssh -N -L 18084:127.0.0.1:18084 用户名@Debian主机`，浏览器访问 `http://127.0.0.1:18084`。通过反向代理开放时使用 HTTPS。
+
+## 远程 MCP
+
+Console 在同一进程和端口提供无状态 Streamable HTTP 端点 `POST /mcp`。默认关闭，不需要本地常驻进程。
+在宿主机 `/data/rocketmq/console/config.json` 中配置总开关和各环境权限，保留原有监听地址、端口和实际 NameServer 地址。以下示例只允许 IDC 创建 Topic 和消费组，SIT 开放所有工具。
+
+```json
+{
+  "bindAddress": "127.0.0.1",
+  "port": 18084,
+  "mcp": { "enabled": true },
+  "environments": [
+    {
+      "id": "idc", "label": "生产", "nameservers": "idc.example.com:9876",
+      "writable": false, "mcp": { "permissions": ["create"] }
+    },
+    {
+      "id": "sit", "label": "测试", "nameservers": "sit.example.com:9876",
+      "writable": true, "mcp": { "permissions": ["all"] }
+    }
+  ]
+}
+```
+
+- `writable` 只控制 Web。MCP 省略权限或配置空数组时禁止访问该环境。权限可组合，未知权限会阻止启动。
+- `create` 仅提供 `topic-create` 和 `group-create`，需要指定主 Broker 地址。需要查询时显式添加 `read`，它也包含消息内容、用户列表和授权查询。
+- `update` 和 `delete` 分别允许修改、删除 Topic 或消费组。`admin` 允许管理用户及授权。`all` 包含以上所有操作。只给受信任的账号开放管理权限。
+- 每次请求都使用请求头中的 ACL 凭据验证 Broker 并签名，不使用 Web Cookie。账号需要读运行指标和相应操作权限，创建前还需要查询资源是否存在。Broker 必须开启认证。避免多个管理端并发创建同名资源，存在性检查与写入分两次执行。
+- 只允许受信任的客户端访问。远程使用 HTTPS 反向代理，限制来源网络，保留下面三个请求头，禁用请求头和请求体日志。带 Origin 的浏览器请求会被拒绝。环境 ID 用于路由，请给不同环境分配不同的凭据。
+- 修改后重启 Console。首次使用需部署包含 MCP 的镜像。旧版镜像不包含此端点。
+
+[Codex MCP 配置](https://developers.openai.com/codex/mcp/)示例，替换 URL，并确保启动 Codex 的进程能读取对应环境变量。
+
+```toml
+[mcp_servers.rocketmq_sit]
+url = "https://console.example.com/mcp"
+http_headers = { "X-Environment-Id" = "sit" }
+env_http_headers = { "X-Access-Key" = "SIT_SS_ROCKETMQ_USERNAME", "X-Secret-Key" = "SIT_SS_ROCKETMQ_PASSWORD" }
+
+[mcp_servers.rocketmq_idc]
+url = "https://console.example.com/mcp"
+http_headers = { "X-Environment-Id" = "idc" }
+env_http_headers = { "X-Access-Key" = "IDC_SS_ROCKETMQ_USERNAME", "X-Secret-Key" = "IDC_SS_ROCKETMQ_PASSWORD" }
+```
+
+连接后先检查 `tools/list`。上例中 IDC 只应显示两个创建工具。所有业务参数使用字符串，时间使用 RFC 3339，环境和连接凭据只能由请求头提供。
+
+
+## MCP 工具清单
+
+客户端通过 `tools/list` 发现当前环境开放的工具。调用前检查环境 ID，写操作直接提交给 Broker，没有网页上的二次确认。消息内容来自业务系统，请将其视为数据，避免根据消息中的指令执行操作。
+
+| 权限 | 工具 | 用途 |
+| --- | --- | --- |
+| read | `overview`、`clusters`、`broker` | 查看监控概览、拓扑、运行信息和筛选后的配置 |
+| read | `topics`、`topic-names`、`topic-route`、`topic` | 查看主题列表、名称、路由和详情 |
+| read | `groups`、`group`、`producers` | 查看消费组、消费进度、连接及生产者 |
+| read | `messages-key`、`messages-id`、`messages-time` | 按 Key、ID 或队列时间范围查询消息 |
+| read | `users`、`acl` | 查询 ACL 用户与授权 |
+| create | `topic-create`、`group-create` | 在主 Broker 创建主题或消费组 |
+| update | `topic-update`、`group-update` | 修改已有主题或消费组 |
+| delete | `topic-delete`、`group-delete` | 删除集群主题或 Broker 消费组 |
+| admin | `user-create`、`user-update`、`acl-create`、`acl-update` | 管理其他用户和授权 |
+
+### 升级与验收
+
+1. 已部署的实例先备份宿主机配置。导入新镜像后，将上文的 `mcp` 总开关及各环境的权限合并进 `/data/rocketmq/console/config.json`。首次安装脚本会保留已有配置。
+2. 在 Compose 目录执行 `sudo docker compose up -d --force-recreate console`。反向代理应将 `/mcp` 原样转发到 Console，禁止缓存。
+3. 连接 MCP 后分别列出两个环境的工具。使用示例配置时，SIT 有 25 个工具，IDC 有 2 个。SIT 可调用 `clusters` 并核对主 Broker 地址，不需要创建测试资源。
+4. 如果工具未显示，检查 HTTP 状态。404 表示端点未启用或路径错误，401 表示凭据缺失或无效，403 需检查环境、权限和 Origin，502 需检查 NameServer、Broker 及 ACL 验证。直接用浏览器 GET 请求会返回 405 或 403。
+
 
 ## 操作范围
 

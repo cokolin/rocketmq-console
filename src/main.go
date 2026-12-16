@@ -26,9 +26,11 @@ type environment struct {
 	AccessKey   string `json:"-"`
 	SecretKey   string `json:"-"`
 	Writable    bool
+	MCP         mcpPolicy
 }
 
 type configuration struct {
+	MCP                       mcpConfig
 	BindAddress               string
 	Port                      int
 	SessionIdleTimeoutMinutes int
@@ -57,7 +59,7 @@ func main() {
 	envs := make(map[string]environment)
 	public := make([]map[string]any, 0, len(cfg.Environments))
 	for _, env := range cfg.Environments {
-		if !configured(env.ID) || !configured(env.Label) || len(addresses(env.Nameservers)) == 0 ||
+		if !env.MCP.valid() || !configured(env.ID) || !configured(env.Label) || len(addresses(env.Nameservers)) == 0 ||
 			envs[env.ID].ID != "" {
 			log.Fatal("请核对环境名称、NameServer 配置")
 		}
@@ -131,7 +133,7 @@ func main() {
 	})
 	addr := net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Port))
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 65 * time.Second, IdleTimeout: 30 * time.Second, Handler: sessions.handler(envs, verifyBroker, mux)}
+		WriteTimeout: 65 * time.Second, IdleTimeout: 30 * time.Second, Handler: consoleHandler(cfg.MCP.Enabled, sessions.handler(envs, verifyBroker, mux), envs, slots, verifyBroker, operate)}
 	log.Printf("RocketMQ console listening on %s", addr)
 	log.Fatal(server.ListenAndServe())
 }

@@ -1,12 +1,14 @@
 {
   "bindAddress": "127.0.0.1",
   "port": 18084,
+  "mcp": { "enabled": false },
   "environments": [
     {
       "id": "local",
       "label": "Local",
       "nameservers": "127.0.0.1:9876",
-      "writable": false
+      "writable": false,
+      "mcp": { "permissions": ["read"] }
     }
   ]
 }
