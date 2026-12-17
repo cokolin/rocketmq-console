@@ -132,11 +132,19 @@ func scanQueue(ctx context.Context, env environment, input map[string]string, ro
 	if start > end {
 		return map[string]any{"messages": []any{}, "hasMore": false}, nil
 	}
+	consumerGroup, err := queryConsumerGroup(ctx, env, addr)
+	if err != nil {
+		return nil, err
+	}
+	if consumerGroup == "" {
+		return map[string]any{"messages": []any{}, "hasMore": false}, nil
+	}
 	pull := map[string]string{"consumerGroup": "rocketmq-console-query", "topic": topic,
 		"queueId": input["queue"], "queueOffset": strconv.FormatInt(start, 10),
 		"maxMsgNums": strconv.FormatInt(min(end-start+1, 20), 10),
 		"sysFlag":    "4", "commitOffset": "0", "suspendTimeoutMillis": "0", "subscription": "*",
 		"subVersion": "0", "expressionType": "TAG", "maxMsgBytes": "1048576"}
+	pull["consumerGroup"] = consumerGroup
 	page, err := invoke(ctx, env, addr, 11, pull, nil)
 	if err != nil && !errors.Is(err, brokerError(19)) && !errors.Is(err, brokerError(20)) &&
 		!errors.Is(err, brokerError(21)) {
@@ -160,6 +168,31 @@ func scanQueue(ctx context.Context, env environment, input map[string]string, ro
 	}
 	return map[string]any{"messages": output, "nextOffset": strconv.FormatInt(next, 10),
 		"hasMore": next > start && next <= end}, nil
+}
+
+func queryConsumerGroup(ctx context.Context, env environment, addr string) (string, error) {
+	response, err := invoke(ctx, env, addr, 201, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	var groups struct {
+		SubscriptionGroupTable map[string]json.RawMessage `json:"subscriptionGroupTable"`
+	}
+	if err := json.Unmarshal(response.body, &groups); err != nil {
+		return "", err
+	}
+	if len(groups.SubscriptionGroupTable) == 0 {
+		return "", nil
+	}
+	if _, ok := groups.SubscriptionGroupTable["rocketmq-console-query"]; ok {
+		return "rocketmq-console-query", nil
+	}
+	keys := make([]string, 0, len(groups.SubscriptionGroupTable))
+	for key := range groups.SubscriptionGroupTable {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys[0], nil
 }
 
 func byOffsetID(ctx context.Context, env environment, route topicRoute, topic, id string) ([]map[string]any, bool, error) {
