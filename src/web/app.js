@@ -302,7 +302,7 @@ function edit(action, values, targets = {}) {
   const topicForm = action === "topic-create" || action === "topic-update";
   const defaults = topicForm ? {readQueues:8,writeQueues:8,perm:6,messageType:"NORMAL",queueType:"SimpleCQ",cleanupPolicy:"DELETE"} :
     groupForm ? {consumeEnable:true,consumeMessageOrderly:false,retryMaxTimes:16,consumeTimeoutMinute:15,
-      priorityFactor:100,consumeFromMinEnable:true,consumeBroadcastEnable:true,notifyConsumerIdsChangedEnable:true,
+      priorityFactor:100,consumeFromMinEnable:true,consumeBroadcastEnable:false,notifyConsumerIdsChangedEnable:true,
       retryQueueNums:1,retryPolicy:"CUSTOMIZED",brokerId:0,whichBrokerWhenConsumeSlowly:1} : {};
   const advanced = node("details",null,"advanced");
   const extra = node("div",null,"fields");
