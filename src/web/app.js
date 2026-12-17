@@ -8,6 +8,7 @@ function permissionLabel(value) {
 }
 
 const fields = {
+  namespace: ["Namespace（可选）", "text", true],
   broker: ["Broker 地址", "broker"], cluster: ["集群名", "cluster"], topic: ["Topic", "text"],
   group: ["消费组", "text"], brokerName: ["Broker 名称", "brokerName"], queue: ["队列 ID", "number"],
   readQueues: ["readQueueNums", "number", true], writeQueues: ["writeQueueNums", "number", true],
@@ -300,6 +301,8 @@ function edit(action, values, targets = {}) {
   inputs.classList.toggle("acl-form", action === "acl-create" || action === "acl-update");
   const groupForm = action === "group-create" || action === "group-update";
   const topicForm = action === "topic-create" || action === "topic-update";
+  const resourceKey = action === "topic-create" ? "topic" : action === "group-create" ? "group" : null;
+  const formKeys = resourceKey ? keys.flatMap(key => key === resourceKey ? ["namespace", key] : [key]) : keys;
   const defaults = topicForm ? {readQueues:8,writeQueues:8,perm:6,messageType:"NORMAL",queueType:"SimpleCQ",cleanupPolicy:"DELETE"} :
     groupForm ? {consumeEnable:true,consumeMessageOrderly:false,retryMaxTimes:16,consumeTimeoutMinute:15,
       priorityFactor:100,consumeFromMinEnable:true,consumeBroadcastEnable:false,notifyConsumerIdsChangedEnable:true,
@@ -309,7 +312,7 @@ function edit(action, values, targets = {}) {
   advanced.append(node("summary","高级配置"),extra);
   const initialValues = {};
   const getValue = control => control.type === "checkbox" ? String(control.checked) : control.value;
-  for (const key of keys) {
+  for (const key of formKeys) {
     if ((key === "broker" && (!action.endsWith("-create") || action === "acl-create")) ||
         (["username","group","topic"].includes(key) && values[key])) continue;
     const container = groupAdvanced.includes(key) || topicAdvanced.includes(key) ? extra : inputs;
@@ -335,6 +338,12 @@ function edit(action, values, targets = {}) {
     const options = key === "broker" ? brokers(true).map(b=>[b.address,b.name+" · "+b.address]) : targets[key];
     const initial = values[key] ?? defaults[key];
     const control = field(container,key,initial,options);
+    if (key === "namespace") {
+      control.pattern = "[A-Za-z0-9_\\x2D]+";
+      control.placeholder = "例如 seashop";
+      control.title = "使用英文字母、数字、下划线或连字符";
+      control.after(node("small","填写后以 namespace%名称 提交。使用完整名称时请留空。"));
+    }
     if (key === "perm") {
       for (const option of control.options) option.textContent = permissionLabel(option.value);
       control.after(node("small","读允许消费，写允许发送。自动创建 Topic 时可从模板继承读写权限。"));
@@ -382,6 +391,15 @@ function edit(action, values, targets = {}) {
       const v = control ? getValue(control) : values[key];
       if (control && ["group-update","topic-update"].includes(action) && v === initialValues[key]) continue;
       if (v !== "" && v != null) data[key] = String(v);
+    }
+    const namespace = resourceKey && e.target.elements.namedItem("namespace").value;
+    if (namespace) {
+      const name = data[resourceKey];
+      if (name.includes("%")) {
+        el("notice").textContent = "填写 Namespace 时，请在名称栏使用不带前缀的名称。";
+        return;
+      }
+      data[resourceKey] = namespace + "%" + name;
     }
     if (action === "acl-update" || action === "acl-create") {
       data.actions = [...inputs.querySelectorAll(":checked")].map(c=>c.value).join(",");

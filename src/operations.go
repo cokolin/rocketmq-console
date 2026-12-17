@@ -339,6 +339,9 @@ func saveGroup(rpc brokerRPC, input map[string]string, create bool) (any, error)
 		return nil, errors.New("消费组已不存在，请刷新")
 	}
 	values := map[string]json.RawMessage{"groupName": raw(group), "consumeEnable": raw(true), "retryMaxTimes": raw(16), "consumeTimeoutMinute": raw(15)}
+	if create {
+		values["consumeBroadcastEnable"] = raw(false)
+	}
 	if exists {
 		if err := json.Unmarshal(current, &values); err != nil {
 			return nil, err

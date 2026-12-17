@@ -5,6 +5,46 @@ import (
 	"testing"
 )
 
+func TestGroupBroadcast(t *testing.T) {
+	cases := []struct {
+		name     string
+		existing string
+		input    string
+		want     string
+	}{
+		{name: "defaults to disabled", want: "false"},
+		{name: "explicitly enabled", input: "true", want: "true"},
+		{name: "preserves existing setting", existing: `"orders":{"groupName":"orders","consumeBroadcastEnable":true}`, want: "true"},
+		{name: "can disable existing setting", existing: `"orders":{"groupName":"orders","consumeBroadcastEnable":true}`, input: "false", want: "false"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var saved map[string]json.RawMessage
+			rpc := func(code int, _ map[string]string, body []byte) (reply, error) {
+				switch code {
+				case 201:
+					return reply{body: []byte(`{"subscriptionGroupTable":{` + tc.existing + `}}`)}, nil
+				case 200:
+					return reply{}, json.Unmarshal(body, &saved)
+				default:
+					t.Fatalf("unexpected code %d", code)
+					return reply{}, nil
+				}
+			}
+			input := map[string]string{"group": "orders"}
+			if tc.input != "" {
+				input["consumeBroadcastEnable"] = tc.input
+			}
+			if _, err := saveGroup(rpc, input, tc.existing == ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(saved["consumeBroadcastEnable"]); got != tc.want {
+				t.Fatalf("consumeBroadcastEnable = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGroupPatch(t *testing.T) {
 	var saved struct {
 		ConsumeMessageOrderly bool
