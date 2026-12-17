@@ -61,6 +61,7 @@ var consoleTools = []toolSpec{
 	{"acl", "read", "查看用户授权", "broker username", ""},
 	{"user-create", "admin", "新建 ACL 用户", "broker username password type status", ""},
 	{"user-update", "admin", "修改 ACL 用户", "broker username type status", "password"},
+	{"user-delete", "admin", "删除 ACL 用户", "broker username confirmUsername", ""},
 	{"acl-create", "admin", "新增 ACL 授权", "broker username actions resources decision", "sourceIps"},
 	{"acl-update", "admin", "修改 ACL 授权", "broker username actions resources decision", "sourceIps"},
 }

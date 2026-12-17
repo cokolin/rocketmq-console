@@ -44,7 +44,7 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 	group := input["group"]
 	switch action {
 	case "overview":
-		return overview(ctx, env)
+		return overview(ctx, env, input)
 	case "clusters":
 		return responseJSON(env.nameserver(ctx, 106, nil))
 	case "topic-route":
@@ -143,7 +143,7 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 			list = append(list, map[string]any{"protected": strings.EqualFold(user.Username, env.AccessKey), "username": user.Username, "type": user.UserType, "status": user.UserStatus})
 		}
 		return list, nil
-	case "acl", "user-create", "user-update", "acl-create", "acl-update":
+	case "acl", "user-create", "user-update", "user-delete", "acl-create", "acl-update":
 		return manageACL(rpc, input, env.AccessKey)
 	default:
 		return nil, errInput
@@ -443,6 +443,11 @@ func manageACL(rpc brokerRPC, input map[string]string, protected string) (any, e
 			user["password"] = input["password"]
 		}
 		return responseJSON(rpc(code, map[string]string{"username": username}, raw(user)))
+	case "user-delete":
+		if input["confirmUsername"] != username {
+			return nil, errors.New("请输入准确的 ACL 用户名以确认删除")
+		}
+		return responseJSON(rpc(3003, map[string]string{"username": username}, nil))
 	default:
 		decision := input["decision"]
 		actions := addresses(input["actions"])

@@ -97,7 +97,7 @@ env_http_headers = { "X-Access-Key" = "PROD_MQ_USER", "X-Secret-Key" = "PROD_MQ_
 | `create` | `topic-create`, `group-create` |
 | `update` | `topic-update`, `group-update` |
 | `delete` | `topic-delete`, `group-delete` |
-| `admin` | `user-create`, `user-update`, `acl-create`, `acl-update` |
+| `admin` | `user-create`, `user-update`, `user-delete`, `acl-create`, `acl-update` |
 
 参数使用字符串，时间使用 RFC 3339 格式。`create` 仅允许创建 Topic 和消费组，需提供主 Broker 地址，并授予账号查询资源是否存在的权限。存在性检查和写入分两次执行，请避免并发创建同名资源。
 

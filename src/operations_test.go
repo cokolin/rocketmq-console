@@ -95,6 +95,46 @@ func TestConnectionUserProtected(t *testing.T) {
 	}
 }
 
+func TestUserDeleteRequiresExactConfirmation(t *testing.T) {
+	input := map[string]string{"action": "user-delete", "username": "reader", "confirmUsername": "Reader"}
+	if _, err := manageACL(nil, input, "connector"); err == nil {
+		t.Fatal("case-insensitive confirmation accepted")
+	}
+	called := 0
+	input["confirmUsername"] = "reader"
+	_, err := manageACL(func(code int, fields map[string]string, _ []byte) (reply, error) {
+		called++
+		if code != 3003 || fields["username"] != "reader" {
+			t.Fatalf("unexpected delete request %d %#v", code, fields)
+		}
+		return reply{}, nil
+	}, input, "connector")
+	if err != nil || called != 1 {
+		t.Fatalf("delete failed: %v, calls %d", err, called)
+	}
+}
+
+func TestACLUpdateReplacesPolicy(t *testing.T) {
+	codes := []int{}
+	input := map[string]string{"action": "acl-update", "username": "reader", "decision": "Allow", "resources": "Topic:new", "actions": "Get"}
+	_, err := manageACL(func(code int, _ map[string]string, _ []byte) (reply, error) {
+		codes = append(codes, code)
+		return reply{}, nil
+	}, input, "connector")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int{3007}
+	if len(codes) != len(want) {
+		t.Fatalf("codes %v, want %v", codes, want)
+	}
+	for i := range want {
+		if codes[i] != want[i] {
+			t.Fatalf("codes %v, want %v", codes, want)
+		}
+	}
+}
+
 func TestTopicCreateOnlySettings(t *testing.T) {
 	for _, key := range []string{"messageType", "queueType", "cleanupPolicy"} {
 		_, err := saveTopic(func(code int, _ map[string]string, _ []byte) (reply, error) {

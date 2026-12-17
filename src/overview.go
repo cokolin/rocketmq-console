@@ -74,12 +74,36 @@ func verifyBroker(ctx context.Context, env environment) error {
 	return last
 }
 
-func overview(ctx context.Context, env environment) (any, error) {
+func overview(ctx context.Context, env environment, input map[string]string) (any, error) {
 	state, err := env.topology(ctx)
 	if err != nil {
 		return nil, err
 	}
+	cluster := input["cluster"]
+	topic := input["topic"]
+	allowed := map[string]bool{}
+	if topic != "" {
+		route, routeErr := env.nameserver(ctx, 105, map[string]string{"topic": topic})
+		if routeErr != nil {
+			return nil, routeErr
+		}
+		var data topicRoute
+		if err := json.Unmarshal(route.body, &data); err != nil {
+			return nil, err
+		}
+		for _, broker := range data.BrokerDatas {
+			allowed[broker.Name] = true
+		}
+	}
 	names := slices.Sorted(maps.Keys(state.BrokerAddrTable))
+	filtered := names[:0]
+	for _, name := range names {
+		b := state.BrokerAddrTable[name]
+		if (cluster == "" || b.Cluster == cluster) && (topic == "" || allowed[name]) {
+			filtered = append(filtered, name)
+		}
+	}
+	names = filtered
 	items := make([]brokerMetrics, len(names))
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 4)
