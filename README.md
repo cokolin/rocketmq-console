@@ -97,7 +97,7 @@ Run `tools/list` to check access. Permissions combine. An empty or missing permi
 | `create` | `topic-create`, `group-create` |
 | `update` | `topic-update`, `group-update` |
 | `delete` | `topic-delete`, `group-delete` |
-| `admin` | `user-create`, `user-update`, `acl-create`, `acl-update` |
+| `admin` | `user-create`, `user-update`, `user-delete`, `acl-create`, `acl-update` |
 
 Tool arguments are strings. Use RFC 3339 timestamps. The `create` permission exposes only Topic and group creation. Provide the primary Broker address and grant the account permission to check for existing resources. Avoid concurrent creation of the same resource. The existence check and write are separate calls.
 

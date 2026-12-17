@@ -117,7 +117,16 @@ function stopOverview() {
 }
 
 function startOverview(signal) {
-  const reload=el("reload"), interval=el("interval");
+  const reload=el("reload"), interval=el("interval"), cluster=el("home-cluster"), topic=el("home-topic");
+  let initialized = false;
+  async function loadFilters() {
+    const [state, names] = await Promise.all([call({environment:env().id,action:"clusters"},signal), call({environment:env().id,action:"topic-names"},signal)]);
+    const clusters = Object.keys(state.clusterAddrTable ?? {}).sort();
+    choices(cluster, [["","全部集群"], ...clusters]);
+    choices(topic, [["","全部 Topic"], ...(names.rows ?? []).filter(row=>!row.system).map(row=>[row.name,row.name])]);
+    if (clusters.length) cluster.value = clusters[0];
+    initialized = true;
+  }
   function schedule() {
     stopOverview();
     if (!signal.aborted && Number(interval.value)>0)
@@ -129,7 +138,8 @@ function startOverview(signal) {
     stopOverview();
     reload.disabled=interval.disabled=true;
     try {
-      const result=await call({environment:env().id,action:"overview"},signal,background);
+      if (!initialized) await loadFilters();
+      const result=await call({environment:env().id,action:"overview",cluster:cluster.value,topic:topic.value},signal,background);
       if (!signal.aborted) renderOverview(result);
     } catch (err) {
       if (signal.aborted) return;
@@ -144,5 +154,7 @@ function startOverview(signal) {
   }
   reload.onclick=()=>refresh(false);
   interval.onchange=schedule;
+  cluster.onchange=()=>refresh(false);
+  topic.onchange=()=>refresh(false);
   refresh(false);
 }

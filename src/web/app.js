@@ -8,7 +8,6 @@ function permissionLabel(value) {
 }
 
 const fields = {
-  namespace: ["Namespace（可选）", "text", true],
   broker: ["Broker 地址", "broker"], cluster: ["集群名", "cluster"], topic: ["Topic", "text"],
   group: ["消费组", "text"], brokerName: ["Broker 名称", "brokerName"], queue: ["队列 ID", "number"],
   readQueues: ["readQueueNums", "number", true], writeQueues: ["writeQueueNums", "number", true],
@@ -29,7 +28,7 @@ const fields = {
   consumeTimeoutMinute: ["消费超时（分钟）", "number", true], removeOffset: ["清理消费位点", ["false", "true"]],
   from: ["开始时间（本地）", "datetime-local"], to: ["结束时间（本地）", "datetime-local"],
   key: ["消息 Key", "text"], messageId: ["消息 ID", "text"],
-  filter: ["用户过滤", "text", true], username: ["用户名", "text"], password: ["新密码", "password", true],
+  filter: ["用户过滤", "text", true], username: ["用户名", "text"], confirmUsername: ["再次输入用户名", "text"], password: ["新密码", "password", true],
   type: ["用户类型", ["Normal", "Super"]], status: ["用户状态", ["Enable", "Disable"]],
   resources: ["资源（逗号分隔）", "text"], actions: ["动作", "text"],
   sourceIps: ["来源 IP（逗号分隔）", "text", true], decision: ["授权结果", ["Allow", "Deny"]]
@@ -54,6 +53,7 @@ const pages = {
     ["user-create", "新增用户", ["broker", "username", "type", "status", "password"], true],
     ["acl-create", "新增授权", ["broker", "username", "resources", "actions", "sourceIps", "decision"], true],
     ["user-update", "修改用户", ["broker", "username", "type", "status", "password"], true],
+    ["user-delete", "删除用户", ["broker", "username", "confirmUsername"], true],
     ["acl-update", "修改授权", ["broker", "username", "resources", "actions", "sourceIps", "decision"], true]]
 };
 let environments = [];
@@ -177,7 +177,7 @@ function render() {
       const data = {...list[i],broker};
       const links = [button("查看授权",()=>detail("acl",{broker, username:data.username}))];
       if (writable && !data.protected) {
-        links.push(button("修改用户",()=>detail("user-update",data)),
+        links.push(button("修改用户",()=>detail("user-update",data)), button("删除用户",()=>detail("user-delete",data),"link danger"),
           button("新增授权",()=>detail("acl-create",data)),button("修改授权",()=>detail("acl-update",data)));
       }
       return links;
@@ -301,8 +301,7 @@ function edit(action, values, targets = {}) {
   inputs.classList.toggle("acl-form", action === "acl-create" || action === "acl-update");
   const groupForm = action === "group-create" || action === "group-update";
   const topicForm = action === "topic-create" || action === "topic-update";
-  const resourceKey = action === "topic-create" ? "topic" : action === "group-create" ? "group" : null;
-  const formKeys = resourceKey ? keys.flatMap(key => key === resourceKey ? ["namespace", key] : [key]) : keys;
+  const formKeys = keys;
   const defaults = topicForm ? {readQueues:8,writeQueues:8,perm:6,messageType:"NORMAL",queueType:"SimpleCQ",cleanupPolicy:"DELETE"} :
     groupForm ? {consumeEnable:true,consumeMessageOrderly:false,retryMaxTimes:16,consumeTimeoutMinute:15,
       priorityFactor:100,consumeFromMinEnable:true,consumeBroadcastEnable:false,notifyConsumerIdsChangedEnable:true,
@@ -338,12 +337,6 @@ function edit(action, values, targets = {}) {
     const options = key === "broker" ? brokers(true).map(b=>[b.address,b.name+" · "+b.address]) : targets[key];
     const initial = values[key] ?? defaults[key];
     const control = field(container,key,initial,options);
-    if (key === "namespace") {
-      control.pattern = "[A-Za-z0-9_\\x2D]+";
-      control.placeholder = "例如 seashop";
-      control.title = "使用英文字母、数字、下划线或连字符";
-      control.after(node("small","填写后以 namespace%名称 提交。使用完整名称时请留空。"));
-    }
     if (key === "perm") {
       for (const option of control.options) option.textContent = permissionLabel(option.value);
       control.after(node("small","读允许消费，写允许发送。自动创建 Topic 时可从模板继承读写权限。"));
@@ -392,14 +385,9 @@ function edit(action, values, targets = {}) {
       if (control && ["group-update","topic-update"].includes(action) && v === initialValues[key]) continue;
       if (v !== "" && v != null) data[key] = String(v);
     }
-    const namespace = resourceKey && e.target.elements.namedItem("namespace").value;
-    if (namespace) {
-      const name = data[resourceKey];
-      if (name.includes("%")) {
-        el("notice").textContent = "填写 Namespace 时，请在名称栏使用不带前缀的名称。";
-        return;
-      }
-      data[resourceKey] = namespace + "%" + name;
+    if (action === "user-delete" && data.confirmUsername !== data.username) {
+      el("notice").textContent = "请输入准确的 ACL 用户名以确认删除";
+      return;
     }
     if (action === "acl-update" || action === "acl-create") {
       data.actions = [...inputs.querySelectorAll(":checked")].map(c=>c.value).join(",");

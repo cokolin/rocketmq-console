@@ -99,6 +99,9 @@ func scanQueue(ctx context.Context, env environment, input map[string]string, ro
 	topic := input["topic"]
 	fields := map[string]string{"topic": topic, "queueId": input["queue"], "timestamp": from, "boundaryType": "LOWER"}
 	startResult, err := invoke(ctx, env, addr, 29, fields, nil)
+	if errors.Is(err, brokerError(26)) {
+		return map[string]any{"messages": []any{}, "hasMore": false}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +119,9 @@ func scanQueue(ctx context.Context, env environment, input map[string]string, ro
 	fields["timestamp"] = to
 	fields["boundaryType"] = "UPPER"
 	endResult, err := invoke(ctx, env, addr, 29, fields, nil)
+	if errors.Is(err, brokerError(26)) {
+		return map[string]any{"messages": []any{}, "hasMore": false}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
