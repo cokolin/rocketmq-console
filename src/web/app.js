@@ -322,11 +322,13 @@ function edit(action, values, targets = {}) {
     if (key === "actions") {
       const group = node("fieldset",null,"acl-actions");
       const box = node("div");
+      const selected = new Set(String(values.actions ?? "").split(",").filter(Boolean));
       for (const a of ["Pub","Sub","Get","List","Create","Update","Delete","All"]) {
         const label = node("label",a);
         const check = node("input");
         check.type = "checkbox";
         check.value = a;
+        check.checked = selected.has(a);
         label.prepend(check);
         box.append(label);
       }
@@ -467,7 +469,16 @@ async function detail(action, values) {
       };
       select.onchange();
     } else if (write) {
-      notice.textContent = ["acl-create","acl-update"].includes(action) ? "请核对现有授权后再提交。资源示例 Topic:orders":"";
+      if (action === "acl-update") {
+        const acl = await request("acl",values);
+        const entries = (acl.policies ?? []).flatMap(policy => policy.entries ?? []);
+        const resources = [...new Set(entries.map(entry => entry.resource).filter(Boolean))];
+        const actions = [...new Set(entries.flatMap(entry => entry.actions ?? []))];
+        const sourceIps = [...new Set(entries.flatMap(entry => entry.sourceIps ?? []))];
+        const decision = entries[0]?.decision;
+        values = {...values, resources:resources.join(","), actions:actions.join(","), sourceIps:sourceIps.join(","), decision};
+      }
+      notice.textContent = ["acl-create","acl-update"].includes(action) ? "提交后将替换该用户现有授权策略。":"";
       edit(action,values);
     } else {
       const result = await request(action,values);

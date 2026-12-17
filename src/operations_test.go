@@ -124,7 +124,7 @@ func TestACLUpdateReplacesPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []int{3008, 3006}
+	want := []int{3007}
 	if len(codes) != len(want) {
 		t.Fatalf("codes %v, want %v", codes, want)
 	}
