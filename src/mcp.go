@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var consoleVersion = "1.0.1"
+var consoleVersion = "1.0.3"
 
 type mcpConfig struct{ Enabled bool }
 type mcpPolicy struct{ Permissions []string }

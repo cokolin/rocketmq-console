@@ -76,7 +76,7 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 		return nil, errInput
 	}
 	if strings.HasPrefix(action, "topic") && !validName(topic) ||
-		strings.HasPrefix(action, "group-") && !validName(group) || action == "group" && !validName(group) {
+		(strings.HasPrefix(action, "group-") || action == "group") && !validName(group) {
 		return nil, errInput
 	}
 	rpc := func(code int, fields map[string]string, body []byte) (reply, error) {
@@ -111,8 +111,20 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 		value := map[string]any{"configuration": json.RawMessage(detail.body)}
 		fields := map[string]string{"consumerGroup": group}
 		value["connections"] = optionalJSON(rpc(203, fields, nil))
-		value["consumption"] = optionalJSON(rpc(208, fields, nil))
+		stats, err := rpc(208, fields, nil)
+		value["consumption"] = optionalJSON(stats, err)
+		if err == nil && input["includeProgress"] == "true" {
+			if sample, err := groupProgress(stats.body); err == nil {
+				value["progress"] = sample
+			}
+		}
 		return value, nil
+	case "group-progress":
+		stats, err := rpc(208, map[string]string{"consumerGroup": group}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return groupProgress(stats.body)
 	case "group-create", "group-update":
 		return saveGroup(rpc, input, action == "group-create")
 	case "group-delete":

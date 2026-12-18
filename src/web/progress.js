@@ -1,0 +1,168 @@
+"use strict";
+
+function summarizeProgress(sample, previous) {
+  const elapsed = previous ? (sample.sampledAt - previous.sampledAt) / 1000 : 0;
+  const queueKey = queue => JSON.stringify([queue.topic, queue.brokerName, queue.queueId]);
+  const before = new Map(previous?.queues.map(queue => [queueKey(queue), queue]));
+  const counts = new Map();
+  for (const queue of before.values()) {
+    counts.set(queue.topic, (counts.get(queue.topic) ?? 0) + 1);
+  }
+
+  const topics = new Map();
+  for (const queue of sample.queues) {
+    if (!topics.has(queue.topic)) {
+      topics.set(queue.topic, {topic:queue.topic, queues:0, lag:0n, written:0n, committed:0n});
+    }
+    const row = topics.get(queue.topic);
+    row.queues++;
+    const last = before.get(queueKey(queue));
+    const end = BigInt(queue.brokerOffset);
+    const commit = queue.consumerOffset === null ? -1n : BigInt(queue.consumerOffset);
+    if (end < 0n || commit < 0n) row.lag = null;
+    else if (row.lag !== null && end > commit) row.lag += end - commit;
+
+    const oldEnd = last ? BigInt(last.brokerOffset) : -1n;
+    const oldCommit = last?.consumerOffset != null ? BigInt(last.consumerOffset) : -1n;
+    if (oldEnd < 0n || end < oldEnd) row.written = null;
+    else if (row.written !== null) row.written += end - oldEnd;
+    if (oldCommit < 0n || commit < oldCommit || oldEnd < 0n || end < oldEnd) row.committed = null;
+    else if (row.committed !== null) row.committed += commit - oldCommit;
+  }
+  return [...topics.values()].map(({topic, queues, lag, written, committed}) => {
+    const comparable = elapsed > 0 && counts.get(topic) === queues;
+    return {
+      topic, lag,
+      incoming:comparable && written !== null ? Number(written) / elapsed : null,
+      ack:comparable && committed !== null ? Number(committed) / elapsed : null
+    };
+  });
+}
+
+function renderProgress(output, rows, filter, order) {
+  const matches = rows.filter(row => row.topic.toLowerCase().includes(filter));
+  matches.sort((a,b) => {
+    const left = a[order], right = b[order];
+    if (left === right) return a.topic.localeCompare(b.topic);
+    return right === null || (left !== null && left > right) ? -1 : 1;
+  });
+  if (!matches.length) {
+    output.replaceChildren(node("div", rows.length ? "没有匹配的 Topic" : "当前 Broker 暂无消费位点记录", "empty"));
+    return;
+  }
+  let maxLag = 1, maxRate = 1;
+  for (const row of matches) {
+    maxLag = Math.max(maxLag, Number(row.lag));
+    maxRate = Math.max(maxRate, row.incoming ?? 0, row.ack ?? 0);
+  }
+  const metrics = [
+    ["lag", "堆积（条）", maxLag],
+    ["incoming", "写入速度（条/秒）", maxRate],
+    ["ack", "ACK 速度（条/秒）", maxRate]
+  ];
+  const chart = node("table", null, "progress-chart");
+  const header = chart.createTHead().insertRow();
+  for (const title of ["Topic", ...metrics.map(([,label]) => label)]) {
+    const heading = node("th", title);
+    heading.scope = "col";
+    header.append(heading);
+  }
+  const body = chart.createTBody();
+  for (const row of matches) {
+    const line = body.insertRow();
+    const topic = node("th", row.topic);
+    topic.scope = "row";
+    line.append(topic);
+    for (const [key,,maxValue] of metrics) {
+      const cell = line.insertCell();
+      const value = row[key];
+      cell.textContent = value === null ? "—" : value.toLocaleString("zh-CN",{maximumFractionDigits:2});
+      if (value !== null) {
+        const bar = node("meter", null, "progress-" + key);
+        bar.max = maxValue;
+        bar.value = Number(value);
+        bar.setAttribute("aria-hidden", "true");
+        cell.append(bar);
+      }
+    }
+  }
+  output.replaceChildren(chart);
+}
+
+function startGroupProgress(section, {broker, group}, sample, initialStats) {
+  const controller = new AbortController();
+  const {signal} = controller;
+  const controls = node("div", null, "bar progress-controls");
+  const filter = node("input");
+  filter.type = "search";
+  filter.placeholder = "筛选 Topic";
+  filter.setAttribute("aria-label", "筛选 Topic");
+  const order = node("select");
+  order.setAttribute("aria-label", "指标排序");
+  choices(order, [["lag","按堆积排序"],["incoming","按写入速度排序"],["ack","按 ACK 速度排序"]]);
+  const refresh = button("立即刷新", () => collect(false), "link");
+  controls.append(filter, order, refresh);
+  const caption = node("p", "当前 Broker " + broker + " · 约每 10 秒采样", "progress-note");
+  const status = node("p", null, "progress-note");
+  status.setAttribute("role", "status");
+  const output = node("div", null, "progress-scroll");
+  const note = node("p", "堆积按队列末尾位点与已提交消费位点之差汇总。写入和 ACK 速度按两次采样间的位点增量估算。", "progress-note");
+  section.append(caption, controls, status, output, note);
+  if (!initialStats?.error) {
+    const raw = node("details", null, "progress-raw");
+    const data = node("div");
+    raw.append(node("summary", "打开详情时的 Broker 位点"), data);
+    showData(data, initialStats);
+    section.append(raw);
+  }
+
+  let timer, previous, rows = [];
+  const update = () => renderProgress(output, rows, filter.value.trim().toLowerCase(), order.value);
+  filter.oninput = order.onchange = update;
+  dialog.addEventListener("close", () => {
+    clearTimeout(timer);
+    controller.abort();
+  }, {once:true});
+
+  function show(current) {
+    rows = summarizeProgress(current, previous);
+    status.textContent = previous
+      ? "采样于 " + clock(current.sampledAt) + " · — 表示暂无可用数据"
+      : "采样于 " + clock(current.sampledAt) + " · 正在等待下一次采样计算速度";
+    previous = current;
+    update();
+  }
+
+  function schedule() {
+    timer = setTimeout(() => collect(true), 10000);
+  }
+
+  async function collect(background) {
+    clearTimeout(timer);
+    if (signal.aborted || !dialog.open) return;
+    if (background && document.hidden) {
+      previous = undefined;
+      schedule();
+      return;
+    }
+    refresh.disabled = true;
+    try {
+      const current = await call({environment:env().id, action:"group-progress", broker, group}, signal, background);
+      if (!signal.aborted && dialog.open) show(current);
+    } catch (err) {
+      if (!signal.aborted && dialog.open) {
+        status.textContent = (rows.length ? "刷新失败，保留上次图表。 " : "读取失败。 ") + err.message;
+        previous = undefined;
+      }
+    } finally {
+      if (!signal.aborted && dialog.open) {
+        refresh.disabled = false;
+        schedule();
+      }
+    }
+  }
+
+  if (sample) show(sample);
+  else status.textContent = initialStats?.error ?? "Broker 暂未返回可用的消费队列位点";
+  schedule();
+}

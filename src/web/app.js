@@ -481,16 +481,17 @@ async function detail(action, values) {
       notice.textContent = ["acl-create","acl-update"].includes(action) ? "提交后将替换该用户现有授权策略。":"";
       edit(action,values);
     } else {
-      const result = await request(action,values);
+      const result = await request(action, action === "group" ? {...values,includeProgress:"true"} : values);
       if (current !== detailVersion) return;
       notice.textContent = "";
       if (action === "group" || action === "broker") {
-        for (const [key,label] of Object.entries({configuration:"配置",connections:"在线连接",consumption:"消费进度",runtime:"运行指标"})) {
+        for (const [key,label] of Object.entries({consumption:"消费进度",configuration:"配置",connections:"在线连接",runtime:"运行指标"})) {
           if (result[key] == null) continue;
           out.append(node("h3",label));
           const section = node("div");
           out.append(section);
-          showData(section,result[key].table ?? result[key]);
+          if (key === "consumption") startGroupProgress(section, values, result.progress, result.consumption);
+          else showData(section,result[key].table ?? result[key]);
         }
       } else if (action === "acl" && result?.ok === true) {
         out.textContent = "该用户暂无单独配置的授权规则";

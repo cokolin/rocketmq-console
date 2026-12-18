@@ -78,6 +78,22 @@ dialog::backdrop { background:#10293566; }
 #detail select { margin-bottom:12px; max-width:100%; }
 .fields label { min-width:0; grid-template-columns:minmax(0,1fr); }
 #detail td:first-child { width:32%; }
+.progress-controls { margin:8px 0; }
+#detail .progress-controls select { margin:0; }
+.progress-controls input { max-width:100%; }
+.progress-note { color:#516676; margin:8px 0; font-size:13px; overflow-wrap:anywhere; }
+.progress-scroll { overflow:auto; }
+.progress-chart { table-layout:fixed; min-width:530px; font-variant-numeric:tabular-nums; }
+.progress-chart thead th:first-child { width:31%; }
+.progress-chart tbody th { background:transparent; overflow-wrap:anywhere; vertical-align:middle; }
+.progress-chart meter { display:block; width:100%; height:10px; margin-top:4px; }
+.progress-chart meter::-webkit-meter-bar { background:#edf3f5; border:0; }
+.progress-lag { accent-color:#a55b28; --bar-color:#a55b28; }
+.progress-incoming { accent-color:#087f79; --bar-color:#087f79; }
+.progress-ack { accent-color:#4d65cb; --bar-color:#4d65cb; }
+.progress-chart meter::-webkit-meter-optimum-value { background:var(--bar-color); }
+.progress-chart meter::-moz-meter-bar { background:var(--bar-color); }
+.progress-raw { margin:12px 0; }
 @media(max-width:640px) {
   .actions { white-space:normal; min-width:110px; }
   .panel { padding:12px; }
