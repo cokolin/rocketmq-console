@@ -9,13 +9,13 @@
 从 [GitHub Releases](https://github.com/cokolin/rocketmq-console/releases) 下载四个附件，放到 Docker 宿主机的同一目录，在该目录执行下列命令。已有配置文件会保留。
 
 ~~~bash
-sudo install -d -m 0750 /data/rocketmq/console
+sudo install -d -m 0750 /data/docker/rocketmq-console
 sha256sum -c SHA256SUMS
 sudo docker load -i rocketmq-console-linux-amd64.tar
-if ! sudo test -e /data/rocketmq/console/config.toml; then
-  sudo install -m 0600 -o 10001 -g 10001 config.example.toml /data/rocketmq/console/config.toml
+if ! sudo test -e config.toml; then
+  sudo install -m 0600 -o 10001 -g 10001 config.example.toml config.toml
 fi
-sudo -e /data/rocketmq/console/config.toml
+sudo -e config.toml
 sudo docker compose config --quiet
 sudo docker compose up -d --force-recreate console
 sudo docker compose logs --tail 30 console
@@ -25,7 +25,7 @@ sudo docker compose logs --tail 30 console
 
 ## 连接集群
 
-编辑 `/data/rocketmq/console/config.toml`，执行 `sudo docker compose up -d --force-recreate console` 使配置生效。确保 UID 10001 可读取该文件，宿主机能访问 NameServer 及其返回的 Broker 地址。
+编辑 `docker-compose.yml` 同目录下的 `config.toml`，执行 `sudo docker compose up -d --force-recreate console` 使配置生效。确保 UID 10001 可读取该文件，宿主机能访问 NameServer 及其返回的 Broker 地址。
 
 1. 所有 Broker 均需开启认证和授权。在登录页选择环境，填写该环境的 RocketMQ ACL 2.0 用户名和密码。
 2. 账号需要读取主 Broker 运行指标的权限。管理台会验证签名请求成功且匿名请求被拒绝。登录失败时请检查来源 IP 是否被免除认证。

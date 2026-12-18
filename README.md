@@ -9,13 +9,13 @@ Manage RocketMQ 5.5 clusters from a web browser or an MCP client. One Go service
 Download all four assets from [GitHub Releases](https://github.com/cokolin/rocketmq-console/releases) into one directory on the Docker host. Run these commands from that directory. The installer preserves an existing configuration.
 
 ~~~bash
-sudo install -d -m 0750 /data/rocketmq/console
+sudo install -d -m 0750 /data/docker/rocketmq-console
 sha256sum -c SHA256SUMS
 sudo docker load -i rocketmq-console-linux-amd64.tar
-if ! sudo test -e /data/rocketmq/console/config.toml; then
-  sudo install -m 0600 -o 10001 -g 10001 config.example.toml /data/rocketmq/console/config.toml
+if ! sudo test -e config.toml; then
+  sudo install -m 0600 -o 10001 -g 10001 config.example.toml config.toml
 fi
-sudo -e /data/rocketmq/console/config.toml
+sudo -e config.toml
 sudo docker compose config --quiet
 sudo docker compose up -d --force-recreate console
 sudo docker compose logs --tail 30 console
@@ -25,7 +25,7 @@ Open [the console](http://127.0.0.1:18084) on the host. The [Compose file](docke
 
 ## Connect a cluster
 
-Edit `/data/rocketmq/console/config.toml` and recreate the container with `sudo docker compose up -d --force-recreate console`. Keep the file readable by UID 10001. The host must reach both the configured NameServers and the Broker addresses they advertise.
+Edit `config.toml` beside `docker-compose.yml` and recreate the container with `sudo docker compose up -d --force-recreate console`. Keep the file readable by UID 10001. The host must reach both the configured NameServers and the Broker addresses they advertise.
 
 1. Enable authentication and authorization on each Broker. Sign in with a RocketMQ ACL 2.0 account for the selected environment.
 2. Grant access to primary Broker runtime metrics. The console checks that a signed request succeeds and anonymous access is denied. Check IP exemptions if login fails.
