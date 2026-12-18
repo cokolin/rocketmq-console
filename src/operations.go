@@ -463,14 +463,10 @@ func manageACL(rpc brokerRPC, input map[string]string, protected string) (any, e
 		body := map[string]any{"subject": subject, "policies": []any{
 			map[string]any{"policyType": "Custom", "entries": entries},
 		}}
-		if input["action"] == "acl-update" {
-			// UPDATE_ACL_CONFIG merges entries on some RocketMQ versions. Remove the
-			// subject policy first so the console's update action replaces it.
-			if _, err := rpc(3008, map[string]string{"subject": subject}, nil); err != nil && !errors.Is(err, brokerError(22)) {
-				return nil, err
-			}
+		code := 3007
+		if input["action"] == "acl-create" {
+			code = 3006
 		}
-		code := 3006
 		return responseJSON(rpc(code, map[string]string{"subject": subject}, raw(body)))
 	}
 }
