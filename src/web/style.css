@@ -94,6 +94,12 @@ dialog::backdrop { background:#10293566; }
 .progress-chart meter::-webkit-meter-optimum-value { background:var(--bar-color); }
 .progress-chart meter::-moz-meter-bar { background:var(--bar-color); }
 .progress-raw { margin:12px 0; }
+.progress-chart tbody th button { text-align:left; overflow-wrap:anywhere; white-space:normal; }
+.reset-block { margin:16px 0; padding:12px; border:1px solid #dce6eb; border-radius:8px; }
+.reset-block > summary { font-weight:600; }
+.reset-scope { font-weight:600; overflow-wrap:anywhere; }
+.reset-block form { margin:12px 0; }
+.reset-block .progress-scroll table { min-width:680px; }
 @media(max-width:640px) {
   .actions { white-space:normal; min-width:110px; }
   .panel { padding:12px; }

@@ -69,6 +69,20 @@ The table key selects the environment. `writable` controls Web writes only. Both
 - Find messages by Topic and key, ID or queue time range. The UI shows properties and the first 8 KiB of the body. Time scans require a pre-created `rocketmq-console-query` consumer group and read access to the group and Topic. Use the returned offset to page through up to 20 messages at a time.
 - Manage ACL users and grants. The account used for the connection and its grants are protected from edits.
 
+## Reset offsets for one topic
+
+1. Stop the consumer group, including gRPC SimpleConsumer clients, and wait for the Brokers to report it offline. Open **Consumer group → Consumer details → Reset offsets for one topic**. Select a topic in the progress chart or enter its name if the group is offline.
+2. Choose latest, earliest available, or a local timestamp. For an exact offset, select one Broker and queue ID. Preview shows the current, minimum, maximum, and target offsets for each affected queue, with estimated skip and replay counts. Queues with no saved offset show an unknown current position.
+3. Check the environment, cluster, group, and topic. Retype the group name and confirm. A preview expires after two minutes and can be used once. Latest uses the queue ends captured at preview time, so messages written later remain available. Wait for readback before restarting consumers.
+
+Execution requires `writable = true`, RocketMQ 5.5.1 primary Brokers with `useServerSideResetOffset=true`, and Broker ACL access to read the relevant topology, configuration, connections, offsets and to reset the selected group and topic. The console checks the selected cluster's primary Brokers before preview and execution. Unknown connectivity, changed queue layout, or changed offsets block execution. Broker connection checks cannot prevent clients or proxies from reconnecting, so keep clients stopped.
+
+The console writes one queue at a time across the selected Brokers and stops on the first failure. It reports verified, denied, unverified, mismatched, and unattempted queues. Previously written queues are retained. After a timeout, obtain a fresh preview and inspect the actual offsets. Audit events record a pseudonymous operator, scope, phase, and outcome counts without credentials or message content.
+
+Messages are retained. Retry and dead-letter topics are independent of the source topic's offset. Old in-flight POP records and existing retries may still be delivered. When the next POP applies a pending reset, Broker clears the affected queue's FIFO block. Offset readback does not establish FIFO processing order, in-flight ACK status, retry state, or persistence across restarts. The consumer detail also shows per-queue lag and the storage timestamp of the last consumed message. The retry and dead-letter panel checks routes for group retry, dead-letter, and the selected source topic's POP retry topics.
+
+This workflow supports offline consumers and conventional queue layouts, with up to 256 readable queues per topic in the selected cluster. Static queue mappings, Lite and compacted topics, broadcast client-local offsets, online resets, retry/DLQ cleanup, and changes to flush settings are outside its scope. Broker details show flush settings as read-only fields. The console uses the server-side queue reset and reads the resulting position back from the Broker. [Broker implementation](https://github.com/apache/rocketmq/blob/rocketmq-all-5.5.1/broker/src/main/java/org/apache/rocketmq/broker/processor/AdminBrokerProcessor.java#L2050-L2167) · [mqadmin implementation](https://github.com/apache/rocketmq/blob/rocketmq-all-5.5.1/tools/src/main/java/org/apache/rocketmq/tools/admin/DefaultMQAdminExtImpl.java#L1665-L1685) · [Studio preview API](https://apache.googlesource.com/rocketmq-dashboard/+/refs/heads/rocketmq-studio/docs/api-spec.md)
+
 ## Remote MCP
 
 Use Streamable HTTP at `POST /mcp/{environment}`. Forward the entire path and both ACL headers through the HTTPS proxy. Each request authenticates independently. Browser requests with an Origin header are rejected.
@@ -85,7 +99,7 @@ url = "https://console.example.com/mcp/prod"
 env_http_headers = { "X-Access-Key" = "PROD_MQ_USER", "X-Secret-Key" = "PROD_MQ_PASSWORD" }
 ~~~
 
-Run `tools/list` to check access. Permissions combine. An empty or missing permissions list disables the endpoint for that environment. `all` exposes all 25 tools. Broker authorization still applies.
+Run `tools/list` to check access. Permissions combine. An empty or missing permissions list disables the endpoint for that environment. Broker authorization still applies.
 
 | Permission | Tools |
 | --- | --- |
@@ -98,10 +112,14 @@ Run `tools/list` to check access. Permissions combine. An empty or missing permi
 | `update` | `topic-update`, `group-update` |
 | `delete` | `topic-delete`, `group-delete` |
 | `admin` | `user-create`, `user-update`, `user-delete`, `acl-create`, `acl-update` |
+| `read` | `group-reset-preview`, `group-retry-topics` |
+| `reset` | `group-reset` (also requires `read` and `writable = true`. `all` includes both MCP permissions.) |
 
 Tool arguments are strings. Use RFC 3339 timestamps. The `create` permission exposes only Topic and group creation. Provide the primary Broker address and grant the account permission to check for existing resources. Avoid concurrent creation of the same resource. The existence check and write are separate calls.
 
-**MCP writes take effect without a Web confirmation dialog.** Read access can expose message contents and ACL details. Treat message bodies as untrusted data.
+For a reset, call `group-reset-preview` with `cluster`, `group`, `topic`, and `mode` (`latest`, `earliest`, `time`, or `offset`). Time mode requires an RFC 3339 `timestamp`. Exact-offset mode requires `brokerName`, `queue`, and `offset`. After reviewing the preview, call `group-reset` with the same `cluster`, `group`, `topic`, the returned `planId`, and the exact group name as `confirmGroup`. Read-only environments can preview. Create, update, delete, and admin permissions do not include reset.
+
+Other MCP writes take effect immediately. Read access can expose message contents and ACL details. Treat message bodies as untrusted data.
 
 For HTTP 404 check the global switch and path. For 401 check credentials. For 403 check environment permissions, ACLs and Origin. For 502 check NameServer and Broker connectivity and authentication settings.
 

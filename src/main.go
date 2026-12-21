@@ -48,7 +48,7 @@ var environmentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 var writes = map[string]bool{
 	"topic-create": true, "topic-update": true, "topic-delete": true,
-	"group-create": true, "group-update": true, "group-delete": true,
+	"group-create": true, "group-update": true, "group-delete": true, "group-reset": true,
 	"user-create": true, "user-update": true, "user-delete": true, "acl-create": true, "acl-update": true,
 }
 
@@ -118,6 +118,9 @@ func main() {
 			return
 		}
 		if writes[input["action"]] && !env.Writable {
+			if input["action"] == "group-reset" {
+				auditReset(env.AccessKey, resetScope{env.ID, input["cluster"], input["group"], input["topic"]}, "denied", nil)
+			}
 			respond(w, 403, map[string]string{"error": "该环境为只读"})
 			return
 		}

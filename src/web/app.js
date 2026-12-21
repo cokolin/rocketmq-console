@@ -490,7 +490,18 @@ async function detail(action, values) {
           out.append(node("h3",label));
           const section = node("div");
           out.append(section);
-          if (key === "consumption") startGroupProgress(section, values, result.progress, result.consumption);
+          if (key === "consumption") {
+            const reset = node("div");
+            const retry = node("div");
+            startGroupProgress(section, values, result.progress, result.consumption,
+              topic => {
+                reset.showResetTopic?.(topic);
+                retry.selectRetryTopic(topic);
+              });
+            out.append(reset,retry);
+            setupGroupReset(reset, values, result.progress);
+            setupGroupRetry(retry, values.group);
+          }
           else showData(section,result[key].table ?? result[key]);
         }
       } else if (action === "acl" && result?.ok === true) {

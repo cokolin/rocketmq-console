@@ -39,7 +39,7 @@ function summarizeProgress(sample, previous) {
   });
 }
 
-function renderProgress(output, rows, filter, order) {
+function renderProgress(output, rows, filter, order, selectTopic) {
   const matches = rows.filter(row => row.topic.toLowerCase().includes(filter));
   matches.sort((a,b) => {
     const left = a[order], right = b[order];
@@ -70,7 +70,8 @@ function renderProgress(output, rows, filter, order) {
   const body = chart.createTBody();
   for (const row of matches) {
     const line = body.insertRow();
-    const topic = node("th", row.topic);
+    const topic = node("th", selectTopic ? null : row.topic);
+    if (selectTopic) topic.append(button(row.topic, () => selectTopic(row.topic)));
     topic.scope = "row";
     line.append(topic);
     for (const [key,,maxValue] of metrics) {
@@ -89,7 +90,7 @@ function renderProgress(output, rows, filter, order) {
   output.replaceChildren(chart);
 }
 
-function startGroupProgress(section, {broker, group}, sample, initialStats) {
+function startGroupProgress(section, {broker, group}, sample, initialStats, resetTopic) {
   const controller = new AbortController();
   const {signal} = controller;
   const controls = node("div", null, "bar progress-controls");
@@ -106,8 +107,13 @@ function startGroupProgress(section, {broker, group}, sample, initialStats) {
   const status = node("p", null, "progress-note");
   status.setAttribute("role", "status");
   const output = node("div", null, "progress-scroll");
+  const queues = node("details");
+  const queueRows = node("div", null, "progress-scroll");
+  const queueTitle = node("summary", "分队列位点");
+  queues.append(queueTitle,queueRows);
+  queues.hidden = true;
   const note = node("p", "堆积按队列末尾位点与已提交消费位点之差汇总。写入和 ACK 速度按两次采样间的位点增量估算。", "progress-note");
-  section.append(caption, controls, status, output, note);
+  section.append(caption, controls, status, output, queues, note);
   if (!initialStats?.error) {
     const raw = node("details", null, "progress-raw");
     const data = node("div");
@@ -116,8 +122,28 @@ function startGroupProgress(section, {broker, group}, sample, initialStats) {
     section.append(raw);
   }
 
-  let timer, previous, rows = [];
-  const update = () => renderProgress(output, rows, filter.value.trim().toLowerCase(), order.value);
+  let timer, previous, rows = [], selectedTopic;
+  function showQueues() {
+    if (!selectedTopic) return;
+    const visible = (previous?.queues ?? []).filter(queue => queue.topic === selectedTopic);
+    table(queueRows, visible.sort((a,b) => a.brokerName.localeCompare(b.brokerName) || a.queueId-b.queueId)
+      .map(q => ({
+        Broker:q.brokerName, 队列:q.queueId, 提交位点:q.consumerOffset, 拉取位点:q.pullOffset,
+        末尾位点:q.brokerOffset,
+        堆积:q.consumerOffset == null || BigInt(q.consumerOffset) < 0n ? null :
+          String(BigInt(q.brokerOffset) > BigInt(q.consumerOffset) ? BigInt(q.brokerOffset)-BigInt(q.consumerOffset) : 0n),
+        "最后已消费消息的入库时间":q.lastTimestamp ? new Date(q.lastTimestamp).toLocaleString("zh-CN") : null
+      })));
+  }
+  function chooseTopic(topic) {
+    selectedTopic = topic;
+    queues.hidden = false;
+    queues.open = true;
+    queueTitle.textContent = "分队列位点 · " + topic;
+    showQueues();
+    resetTopic?.(topic);
+  }
+  const update = () => renderProgress(output, rows, filter.value.trim().toLowerCase(), order.value, chooseTopic);
   filter.oninput = order.onchange = update;
   dialog.addEventListener("close", () => {
     clearTimeout(timer);
@@ -131,6 +157,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats) {
       : "采样于 " + clock(current.sampledAt) + " · 正在等待下一次采样计算速度";
     previous = current;
     update();
+    showQueues();
   }
 
   function schedule() {

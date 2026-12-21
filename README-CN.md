@@ -69,6 +69,20 @@ permissions = ["read"]
 - 按 Topic 和 Key、ID 或队列时间范围查询消息。界面显示属性和消息体前 8 KiB。时间查询需预先创建 `rocketmq-console-query` 消费组并授予相应消费组和 Topic 的读取权限。每页最多 20 条，使用返回的位点继续翻页。
 - 管理 ACL 用户和授权。当前连接账号及其授权禁止修改。
 
+## 重置指定 Topic 的消费位点
+
+1. 停止消费组的客户端，包括 gRPC SimpleConsumer，等待 Broker 报告离线。在**消费组 → 消费详情**打开**重置指定 Topic 的消费位点**。可点击消费进度里的 Topic 带入名称，或在离线组中直接输入。
+2. 选择最新、最早可用或指定时间。高级选项可选单个 Broker、队列 ID 和确切位点。预览列出主 Broker、当前、最小、最大、目标位点及预计跳过或重放量。没有历史位点的队列显示未知。
+3. 核对环境、集群、组和 Topic，输入完整组名并确认。预览在两分钟内有效且只能执行一次。最新使用预览时的队列末尾位点，之后写入的消息仍可被消费。等待回读完成再启动消费者。
+
+执行要求环境为 `writable = true`，目标主 Broker 为 RocketMQ 5.5.1，并已开启 `useServerSideResetOffset=true`。ACL 必须允许拓扑、配置、组连接和位点查询，以及目标 Topic 和组上的重置。预览和执行都会查询所选集群的主 Broker；无法确认组离线、路由变化或现有位点变化时拒绝执行。Broker 的离线判断无法阻止客户端或 Proxy 重新连接，请保持客户端停机。
+
+多 Broker 逐队列写入，出错即停止，已写入的队列不会回滚。响应列出已回读验证、拒绝、未验证、回读不一致和未执行的队列。超时后先重新预览检查实际位点。审计日志记录脱敏操作者、环境、组、Topic、操作阶段和各结果计数。
+
+物理消息保留。正常 Topic 位点与重试、死信 Topic 独立，旧的 POP 在途记录和已生成的重试仍可能投递。Broker 会在后续 POP 时应用待处理位点并清理该队列的顺序阻塞状态。位点回读不能验证 FIFO 业务顺序、在途 ACK、重试状态或重启后的持久化。独立的**重试和死信 Topic**面板显示组级重试、死信及指定原 Topic 的 POP 重试路由。消费进度支持展开分队列堆积、拉取位点和最后已消费消息的入库时间。
+
+当前仅支持离线组和普通队列布局，单次最多 256 条可读队列。静态映射、Lite、压缩 Topic、广播客户端本地位点、在线重置、重试或死信清理和刷盘配置写入均未开放。Broker 页面可读查看刷盘策略及相关参数。与 mqadmin 的旧式客户端回退不同，这里使用 5.5.1 的服务端队列重置，并回读实际位点。 [Broker 实现](https://github.com/apache/rocketmq/blob/rocketmq-all-5.5.1/broker/src/main/java/org/apache/rocketmq/broker/processor/AdminBrokerProcessor.java#L2050-L2167) · [mqadmin 实现](https://github.com/apache/rocketmq/blob/rocketmq-all-5.5.1/tools/src/main/java/org/apache/rocketmq/tools/admin/DefaultMQAdminExtImpl.java#L1665-L1685) · [Studio 预览规格](https://apache.googlesource.com/rocketmq-dashboard/+/refs/heads/rocketmq-studio/docs/api-spec.md)
+
 ## 远程 MCP
 
 使用 Streamable HTTP，端点为 `POST /mcp/{环境}`。HTTPS 反向代理需保留完整路径和两个 ACL 请求头。每个请求独立认证，带 Origin 的浏览器请求会被拒绝。
@@ -85,7 +99,7 @@ url = "https://console.example.com/mcp/prod"
 env_http_headers = { "X-Access-Key" = "PROD_MQ_USER", "X-Secret-Key" = "PROD_MQ_PASSWORD" }
 ~~~
 
-通过 `tools/list` 检查权限。权限可组合，省略权限或配置空数组会关闭该环境的 MCP 入口。`all` 提供全部 25 个工具，实际操作仍需 Broker 授权。
+通过 `tools/list` 检查权限。权限可组合，省略权限或配置空数组会关闭该环境的 MCP 入口。实际操作仍需 Broker 授权。
 
 | 权限 | 工具 |
 | --- | --- |
@@ -98,10 +112,14 @@ env_http_headers = { "X-Access-Key" = "PROD_MQ_USER", "X-Secret-Key" = "PROD_MQ_
 | `update` | `topic-update`, `group-update` |
 | `delete` | `topic-delete`, `group-delete` |
 | `admin` | `user-create`, `user-update`, `user-delete`, `acl-create`, `acl-update` |
+| `read` | `group-reset-preview`, `group-retry-topics` |
+| `reset` | `group-reset`（还需 `read` 和 `writable = true`，`all` 包含这两项 MCP 权限） |
 
 参数使用字符串，时间使用 RFC 3339 格式。`create` 仅允许创建 Topic 和消费组，需提供主 Broker 地址，并授予账号查询资源是否存在的权限。存在性检查和写入分两次执行，请避免并发创建同名资源。
 
-**MCP 写操作直接生效，没有网页二次确认。** 读取权限可能暴露消息内容和授权详情，请将消息正文视为不可信数据。
+MCP 重置需要先调用 `group-reset-preview`，传入 `cluster`、`group`、`topic` 和 `mode`（`latest`、`earliest`、`time` 或 `offset`）。`time` 还需 RFC 3339 的 `timestamp`，`offset` 还需 `brokerName`、`queue` 和 `offset`。确认后调用 `group-reset`，传入预览中的 `cluster`、`group`、`topic`、`planId`，以及完整组名 `confirmGroup`。只读环境只提供预览。`create`、`update`、`delete` 和 `admin` 均不包含重置权限。
+
+其他 MCP 写操作直接生效。读取权限可能暴露消息内容和授权详情，请将消息正文视为不可信数据。
 
 HTTP 404 请检查总开关和路径，401 请核对凭据，403 请检查环境权限、ACL 和 Origin，502 请检查 NameServer、Broker 连通性和认证设置。
 

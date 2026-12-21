@@ -10,8 +10,8 @@ port = 18084
 [mcp]
 enabled = false
 
-# 每个环境独立配置。表名中的环境名对应 路径 /mcp/{环境}，writable 仅控制 Web 写入。
-# MCP 权限可选 read、create、update、delete、admin、all，空数组禁用该环境。
+# 每个环境独立配置。表名中的环境名对应路径 /mcp/{环境}。writable 控制 Web 写入和 MCP 消费位点重置。
+# MCP 权限可选 read、create、update、delete、admin、reset、all，空数组禁用该环境。
 
 [envs.local]
 label = "Local"

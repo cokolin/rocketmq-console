@@ -10,9 +10,11 @@ import (
 
 func TestRemoteMCP(t *testing.T) {
 	envs := map[string]environment{
-		"sit": {ID: "sit", MCP: mcpPolicy{[]string{"all"}}},
-		"idc": {ID: "idc", MCP: mcpPolicy{[]string{"create"}}},
-		"off": {ID: "off", Writable: true},
+		"sit":    {ID: "sit", MCP: mcpPolicy{[]string{"all"}}},
+		"idc":    {ID: "idc", MCP: mcpPolicy{[]string{"create"}}},
+		"off":    {ID: "off", Writable: true},
+		"reset":  {ID: "reset", Writable: true, MCP: mcpPolicy{[]string{"read", "reset"}}},
+		"reader": {ID: "reader", Writable: true, MCP: mcpPolicy{[]string{"read"}}},
 	}
 	called := 0
 	verify := func(_ context.Context, e environment) error {
@@ -86,18 +88,29 @@ func TestRemoteMCP(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
+	for _, id := range []string{"sit", "idc", "reader"} {
+		if strings.Contains(check(h, list(id), 200, ""), `"name":"group-reset"`) {
+			t.Fatalf("execution exposed to %s", id)
+		}
+	}
+	check(h, list("reset"), 200, `"name":"group-reset"`)
 	call := func(id, name, args string) *http.Request {
 		return request(id, "tools/call", `{"name":"`+name+`","arguments":`+args+`}`)
 	}
 	check(h, call("idc", "topic-delete", `{"topic":"a","cluster":"c"}`), 200, "error")
 	check(h, call("idc", "topic-create", `{"topic":"a","broker":"b","environment":"sit"}`), 200, "isError")
 	check(h, call("idc", "group-create", `{"group":"a","broker":"b","action":"group-delete"}`), 200, "isError")
+	resetArgs := `{"cluster":"c","group":"a","topic":"t","planId":"plan","confirmGroup":"a"}`
+	for _, id := range []string{"sit", "idc", "reader"} {
+		check(h, call(id, "group-reset", resetArgs), 200, "error")
+	}
 	if called != 0 {
 		t.Fatal("unauthorized call reached broker")
 	}
 	check(h, call("idc", "topic-create", `{"topic":"a","broker":"b"}`), 200, "idc/topic-create")
 	check(h, call("sit", "group-delete", `{"group":"a","broker":"b","removeOffset":"false"}`), 200, "sit/group-delete")
-	if called != 2 {
+	check(h, call("reset", "group-reset", resetArgs), 200, "reset/group-reset")
+	if called != 3 {
 		t.Fatal(called)
 	}
 }

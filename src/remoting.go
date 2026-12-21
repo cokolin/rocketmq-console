@@ -46,6 +46,9 @@ type brokerError int
 var errCredentials = errors.New("ACL 账号或密码无效，或账号已禁用")
 
 func (code brokerError) Error() string {
+	if code == notOnline {
+		return "消费组离线"
+	}
 	if code == 16 {
 		return "Broker 拒绝访问，请核对 ACL 权限"
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var consoleVersion = "1.0.3"
+var consoleVersion = "1.0.4"
 
 type mcpConfig struct{ Enabled bool }
 type mcpPolicy struct{ Permissions []string }
@@ -20,7 +20,7 @@ type mcpPolicy struct{ Permissions []string }
 func (p mcpPolicy) valid() bool {
 	for _, grant := range p.Permissions {
 		switch grant {
-		case "read", "create", "update", "delete", "admin", "all":
+		case "read", "create", "update", "delete", "admin", "reset", "all":
 		default:
 			return false
 		}
@@ -34,6 +34,10 @@ func (p mcpPolicy) allows(grant string) bool {
 
 // Each tool has a fixed action and a closed set of string parameters matching operate.
 type toolSpec struct{ action, grant, description, required, optional string }
+
+func (spec toolSpec) allowed(env environment) bool {
+	return env.MCP.allows(spec.grant) && (spec.grant != "reset" || env.Writable && env.MCP.allows("read"))
+}
 
 const groupOptions = "consumeEnable consumeMessageOrderly consumeFromMinEnable consumeBroadcastEnable notifyConsumerIdsChangedEnable retryMaxTimes consumeTimeoutMinute retryQueueNums brokerId whichBrokerWhenConsumeSlowly priorityFactor retryPolicy"
 
@@ -50,6 +54,9 @@ var consoleTools = []toolSpec{
 	{"topic-delete", "delete", "从指定集群删除 Topic", "cluster topic", ""},
 	{"groups", "read", "列出消费组", "broker", ""},
 	{"group", "read", "查询消费组配置、连接与消费进度", "broker group", ""},
+	{"group-retry-topics", "read", "查询消费组重试和死信 Topic 的路由", "group", "topic"},
+	{"group-reset-preview", "read", "预览离线消费组在指定集群和 Topic 的位点重置", "cluster group topic mode", "timestamp brokerName queue offset"},
+	{"group-reset", "reset", "执行已预览的离线消费位点重置", "cluster group topic planId confirmGroup", ""},
 	{"group-create", "create", "新建消费组", "broker group", groupOptions},
 	{"group-update", "update", "修改消费组", "broker group", groupOptions},
 	{"group-delete", "delete", "删除消费组，removeOffset 指定是否删除位点", "broker group removeOffset", ""},
@@ -77,8 +84,10 @@ func registerTool(server *mcp.Server, spec toolSpec, run operationFunc) {
 		switch key {
 		case "broker":
 			prop["description"] = "主 Broker 地址 host:port，取自 clusters"
-		case "from", "to":
+		case "from", "to", "timestamp":
 			prop["format"] = "date-time"
+		case "mode":
+			prop["enum"] = strings.Fields("latest earliest time offset")
 		case "sourceIps", "resources", "actions":
 			prop["description"] = "多个值使用英文逗号分隔"
 		case "messageType":
@@ -107,7 +116,7 @@ func registerTool(server *mcp.Server, spec toolSpec, run operationFunc) {
 	tool := &mcp.Tool{Name: spec.action, Description: spec.description, InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: spec.grant == "read"}}
 	server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		env, ok := ctx.Value(mcpIdentity{}).(environment)
-		if !ok || !env.MCP.allows(spec.grant) {
+		if !ok || !spec.allowed(env) {
 			return toolError("操作未授权"), nil
 		}
 		args := map[string]string{}
@@ -132,6 +141,10 @@ func registerTool(server *mcp.Server, spec toolSpec, run operationFunc) {
 			}
 			if errors.Is(err, brokerError(16)) || errors.Is(err, errCredentials) {
 				return toolError("Broker 拒绝访问"), nil
+			}
+			var reason resetError
+			if errors.As(err, &reason) {
+				return toolError(reason.Error()), nil
 			}
 			return toolError("操作失败，请核对资源状态和权限"), nil
 		}
@@ -170,7 +183,7 @@ func consoleHandler(enabled bool, web http.Handler, envs map[string]environment,
 		}
 		server := mcp.NewServer(&mcp.Implementation{Name: "rocketmq-console", Version: consoleVersion}, nil)
 		for _, spec := range consoleTools {
-			if env.MCP.allows(spec.grant) {
+			if spec.allowed(env) {
 				registerTool(server, spec, run)
 			}
 		}

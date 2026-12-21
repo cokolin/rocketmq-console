@@ -12,6 +12,8 @@ type queueProgress struct {
 	QueueID        int    `json:"queueId"`
 	BrokerOffset   int64  `json:"brokerOffset,string"`
 	ConsumerOffset *int64 `json:"consumerOffset,string"`
+	PullOffset     *int64 `json:"pullOffset,string,omitempty"`
+	LastTimestamp  int64  `json:"lastTimestamp,omitempty"`
 }
 
 type progressSample struct {
@@ -24,6 +26,8 @@ func groupProgress(body []byte) (progressSample, error) {
 		OffsetTable map[string]struct {
 			BrokerOffset   *int64
 			ConsumerOffset *int64
+			PullOffset     *int64
+			LastTimestamp  int64
 		}
 	}
 	if err := json.Unmarshal(body, &stats); err != nil || stats.OffsetTable == nil {
@@ -38,6 +42,8 @@ func groupProgress(body []byte) (progressSample, error) {
 		}
 		queue.BrokerOffset = *offsets.BrokerOffset
 		queue.ConsumerOffset = offsets.ConsumerOffset
+		queue.PullOffset = offsets.PullOffset
+		queue.LastTimestamp = offsets.LastTimestamp
 		sample.Queues = append(sample.Queues, queue)
 	}
 	return sample, nil

@@ -47,6 +47,10 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 		return overview(ctx, env, input)
 	case "clusters":
 		return responseJSON(env.nameserver(ctx, 106, nil))
+	case "group-reset-preview", "group-reset":
+		return resetGroup(ctx, env, input)
+	case "group-retry-topics":
+		return groupRetryTopics(ctx, env, group, topic)
 	case "topic-route":
 		if !validName(topic) {
 			return nil, errInput
@@ -236,7 +240,7 @@ func optionalJSON(result reply, err error) any {
 
 func safeBrokerConfig(body string) map[string]string {
 	allowed := map[string]bool{}
-	for _, key := range strings.Fields("brokerName brokerClusterName brokerId brokerIP1 listenPort brokerRole flushDiskType fileReservedTime diskMaxUsedSpaceRatio autoCreateTopicEnable autoCreateSubscriptionGroup authenticationEnabled authorizationEnabled defaultTopicQueueNums enableMixedMessageType") {
+	for _, key := range strings.Fields("brokerName brokerClusterName brokerId brokerIP1 listenPort brokerRole flushDiskType syncFlushTimeout flushIntervalCommitLog flushCommitLogLeastPages flushCommitLogThoroughInterval fileReservedTime diskMaxUsedSpaceRatio autoCreateTopicEnable autoCreateSubscriptionGroup authenticationEnabled authorizationEnabled defaultTopicQueueNums enableMixedMessageType useServerSideResetOffset popConsumerKVServiceEnable") {
 		allowed[key] = true
 	}
 	result := map[string]string{}
