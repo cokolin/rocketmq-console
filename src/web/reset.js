@@ -1,6 +1,6 @@
 "use strict";
 
-function setupGroupReset(section, {broker,group}, sample) {
+function setupGroupReset(section, {broker,group}, sample, refreshProgress) {
   const scope = brokers().find(item => item.address === broker)?.cluster;
   if (!scope) return;
   const panel = node("details",null,"reset-block");
@@ -8,6 +8,7 @@ function setupGroupReset(section, {broker,group}, sample) {
   panel.append(node("p", [env().label,scope,group].join(" / "), "reset-scope"));
 
   const form = node("form");
+  form.noValidate = true;
   const inputs = node("div",null,"fields");
   const topic = field(inputs,"topic","");
   const topicOptions = node("datalist");
@@ -69,7 +70,7 @@ function setupGroupReset(section, {broker,group}, sample) {
       mismatch:"回读不一致",not_attempted:"未执行"};
     const output = node("div",null,"progress-scroll");
     table(output,rows.map(q=>({
-      Broker:q.broker, 队列:q.queue, 原位点:q.current, 最小:q.min, 最大:q.max, 目标:q.target,
+      Broker:q.broker, 队列:q.queue, 原位点:q.current, 最小:q.min, 预览时末尾位点:q.max, 目标:q.target,
       预计跳过:q.skip, 预计重放:q.replay,
       ...(applied ? {回读位点:q.observed,结果:statuses[q.status],说明:q.error} : {})
     })));
@@ -98,6 +99,7 @@ function setupGroupReset(section, {broker,group}, sample) {
       for (const note of plan.notes) result.append(node("p",note,"progress-note"));
       if (!plan.planId) return;
       const confirmForm = node("form");
+      confirmForm.noValidate = true;
       const confirmLabel = node("label","再次输入消费组名确认");
       const typed = node("input");
       typed.required = true;
@@ -110,6 +112,11 @@ function setupGroupReset(section, {broker,group}, sample) {
       confirmForm.onsubmit = async event => {
         event.preventDefault();
         if (busy) return;
+        if (!typed.value.trim()) {
+          feedback.textContent = "请输入完整的消费组名以确认执行。";
+          typed.focus();
+          return;
+        }
         if (typed.value !== group) {
           feedback.textContent = "输入的消费组名与预览不一致。";
           return;
@@ -126,7 +133,11 @@ function setupGroupReset(section, {broker,group}, sample) {
           displayRows(result,applied.queues,true);
           for (const note of applied.notes) result.append(node("p",note,"progress-note"));
           const verified = applied.queues.filter(q=>q.status === "verified").length;
-          feedback.textContent = "已验证 " + verified + " / " + applied.queues.length + " 条队列。";
+          const summary = "已验证 " + verified + " / " + applied.queues.length + " 条队列。";
+          feedback.textContent = summary + "消费进度正在刷新。";
+          const refreshed = await refreshProgress();
+          feedback.textContent = summary + (refreshed ? "已刷新当前 Broker 的消费进度。"
+            : "消费进度刷新失败，请点击「立即刷新」。");
         } catch (err) {
           feedback.textContent = err.message + "。请先重新预览并检查当前位点。";
         } finally {
@@ -146,6 +157,7 @@ function setupGroupReset(section, {broker,group}, sample) {
 function setupGroupRetry(section, group) {
   const panel = node("details",null,"reset-block");
   const form = node("form",null,"bar");
+  form.noValidate = true;
   const label = node("label","原 Topic（查 POP 重试时填写）");
   const topic = node("input");
   label.append(topic);
@@ -170,6 +182,11 @@ function setupGroupRetry(section, group) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
+    if (!topic.value.trim()) {
+      status.textContent = "请输入原 Topic 后再查询重试路由。";
+      topic.focus();
+      return;
+    }
     clear();
     query.disabled = topic.disabled = true;
     status.textContent = "正在查询路由…";

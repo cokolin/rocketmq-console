@@ -122,7 +122,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
     section.append(raw);
   }
 
-  let timer, previous, rows = [], selectedTopic;
+  let timer, pendingSample, previous, rows = [], selectedTopic;
   function showQueues() {
     if (!selectedTopic) return;
     const visible = (previous?.queues ?? []).filter(queue => queue.topic === selectedTopic);
@@ -164,7 +164,14 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
     timer = setTimeout(() => collect(true), 10000);
   }
 
-  async function collect(background) {
+  function collect(background) {
+    if (!pendingSample) {
+      pendingSample = sampleProgress(background).finally(() => { pendingSample = undefined; });
+    }
+    return pendingSample;
+  }
+
+  async function sampleProgress(background) {
     clearTimeout(timer);
     if (signal.aborted || !dialog.open) return;
     if (background && document.hidden) {
@@ -175,7 +182,10 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
     refresh.disabled = true;
     try {
       const current = await call({environment:env().id, action:"group-progress", broker, group}, signal, background);
-      if (!signal.aborted && dialog.open) show(current);
+      if (!signal.aborted && dialog.open) {
+        show(current);
+        return true;
+      }
     } catch (err) {
       if (!signal.aborted && dialog.open) {
         status.textContent = (rows.length ? "刷新失败，保留上次图表。 " : "读取失败。 ") + err.message;
@@ -192,4 +202,10 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
   if (sample) show(sample);
   else status.textContent = initialStats?.error ?? "Broker 暂未返回可用的消费队列位点";
   schedule();
+  return async () => {
+    await pendingSample;
+    // A reset moves the committed offset without processing messages.
+    previous = undefined;
+    return collect(false);
+  };
 }

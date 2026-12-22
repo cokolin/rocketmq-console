@@ -16,6 +16,11 @@ window.addEventListener("pageshow", () => form.reset());
 loadOptions().catch(()=>{ statusText.textContent = "读取环境失败，请刷新重试"; });
 form.onsubmit = async event => {
   event.preventDefault();
+  if (!form.checkValidity()) {
+    statusText.textContent = "请选择环境并填写 ACL 用户名和密码。";
+    form.querySelector(":invalid")?.focus();
+    return;
+  }
   submit.disabled = true;
   statusText.textContent = "";
   try {

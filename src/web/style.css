@@ -61,6 +61,7 @@ summary { cursor: pointer; }
 #toolbar { min-width:0; }
 #status:empty,#notice:empty { display:none; }
 #status,#notice { color:#945319; overflow-wrap:anywhere; }
+form:has(:invalid) input:invalid, form:has(:invalid) select:invalid { border-color:#c44b43; box-shadow:0 0 0 2px #c44b4326; }
 #command { margin-bottom:18px; }
 input[type=checkbox] { accent-color:#145c59; }
 td { vertical-align:middle; overflow-wrap:anywhere; }

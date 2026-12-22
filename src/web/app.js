@@ -375,10 +375,16 @@ function edit(action, values, targets = {}) {
     }
   }
   el("editor").hidden = false;
+  el("editor").noValidate = true;
   el("save").textContent = action.endsWith("delete") ? "确认删除":"保存";
   el("editor").onsubmit = async e=>{
     e.preventDefault();
     if (saving) return;
+    if (!e.target.checkValidity()) {
+      el("notice").textContent = "请先填写或修正标记为必填的字段。";
+      e.target.querySelector(":invalid")?.focus();
+      return;
+    }
     const data = {};
     for (const key of keys) {
       const control = e.target.elements.namedItem(key);
@@ -493,13 +499,13 @@ async function detail(action, values) {
           if (key === "consumption") {
             const reset = node("div");
             const retry = node("div");
-            startGroupProgress(section, values, result.progress, result.consumption,
+            const refreshProgress = startGroupProgress(section, values, result.progress, result.consumption,
               topic => {
                 reset.showResetTopic?.(topic);
                 retry.selectRetryTopic(topic);
               });
             out.append(reset,retry);
-            setupGroupReset(reset, values, result.progress);
+            setupGroupReset(reset, values, result.progress, refreshProgress);
             setupGroupRetry(retry, values.group);
           }
           else showData(section,result[key].table ?? result[key]);
@@ -516,6 +522,7 @@ async function detail(action, values) {
 function setupMessages(selected, action = "messages-time") {
   const form = el("command");
   form.hidden = false;
+  form.noValidate = true;
   const box = el("fields");
   box.replaceChildren();
   el("results").replaceChildren();
@@ -582,6 +589,11 @@ function setupMessages(selected, action = "messages-time") {
   }
   form.onsubmit = e=>{
     e.preventDefault();
+    if (!form.checkValidity()) {
+      el("status").textContent = "请先填写查询所需的字段。";
+      form.querySelector(":invalid")?.focus();
+      return;
+    }
     previous = Object.fromEntries(new FormData(form));
     for (const key of ["from","to"]) if (previous[key]) previous[key] = new Date(previous[key]).toISOString();
     query(previous);
