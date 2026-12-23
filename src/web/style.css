@@ -76,7 +76,6 @@ tr:hover td { background:#f6fafb; }
 dialog { width:min(820px,94vw); border:none; border-radius:12px; padding:24px; color:inherit; }
 dialog::backdrop { background:#10293566; }
 dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
-#group-detail { margin-top:24px; padding-top:18px; border-top:1px solid #dce6eb; }
 #group-heading { overflow-wrap:anywhere; }
 #group-content > details { padding:12px 0; border-top:1px solid #e4eced; }
 #group-content > details > summary { font-weight:600; }

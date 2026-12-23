@@ -41,10 +41,18 @@ function summarizeProgress(sample, previous) {
 
 function renderProgress(output, rows, filter, order, selectTopic) {
   const matches = rows.filter(row => row.topic.toLowerCase().includes(filter));
+  const keys = {
+    lag: ["lag", "incoming", "ack"],
+    incoming: ["incoming", "lag", "ack"],
+    ack: ["ack", "lag", "incoming"]
+  }[order];
   matches.sort((a,b) => {
-    const left = a[order], right = b[order];
-    if (left === right) return a.topic.localeCompare(b.topic);
-    return right === null || (left !== null && left > right) ? -1 : 1;
+    for (const key of keys) {
+      const left = a[key], right = b[key];
+      if (left === right) continue;
+      return right === null || (left !== null && left > right) ? -1 : 1;
+    }
+    return a.topic.localeCompare(b.topic);
   });
   if (!matches.length) {
     output.replaceChildren(node("div", rows.length ? "没有匹配的 Topic" : "当前 Broker 暂无消费位点记录", "empty"));
@@ -98,7 +106,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
   filter.setAttribute("aria-label", "筛选 Topic");
   const order = node("select");
   order.setAttribute("aria-label", "指标排序");
-  choices(order, [["lag","按堆积排序"],["incoming","按写入速度排序"],["ack","按 ACK 速度排序"]]);
+  choices(order, [["lag","按堆积排序"],["incoming","写入速度排序"],["ack","ACK速度排序"]]);
   const refresh = button("立即刷新", () => collect(false), "link");
   const picker = button("选择其他 Topic",loadTopics);
   const topics = node("select");
