@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 app=rocketmq-console
-version=${2:-1.0.8}
+version=${2:-1.1.0}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 image="$app:$version"
 mkdir -p target/bin

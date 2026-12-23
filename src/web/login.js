@@ -13,11 +13,11 @@ async function loadOptions() {
   submit.disabled = false;
 }
 window.addEventListener("pageshow", () => form.reset());
-loadOptions().catch(()=>{ statusText.textContent = "读取环境失败，请刷新重试"; });
+loadOptions().catch(()=>{ statusText.textContent = tr("读取环境失败，请刷新重试"); });
 form.onsubmit = async event => {
   event.preventDefault();
   if (!form.checkValidity()) {
-    statusText.textContent = "请选择环境并填写 ACL 用户名和密码。";
+    statusText.textContent = tr("请选择环境并填写 ACL 用户名和密码。");
     form.querySelector(":invalid")?.focus();
     return;
   }
@@ -37,9 +37,9 @@ form.onsubmit = async event => {
       location.replace("/");
       return;
     }
-    statusText.textContent = (await response.json()).error || "登录失败";
+    statusText.textContent = uiError((await response.json()).error) || tr("登录失败");
   } catch {
-    statusText.textContent = "连接失败，请重试";
+    statusText.textContent = tr("连接失败，请重试");
   }
   form.elements.password.value = "";
   submit.disabled = false;

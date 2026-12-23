@@ -4,6 +4,10 @@ English · [简体中文](README-CN.md)
 
 Manage RocketMQ 5.5 clusters from a web browser or an MCP client. One Go service hosts the web UI and the optional MCP endpoint. It talks to NameServers and Brokers over RocketMQ Remoting.
 
+## Interface language
+
+The sign-in page and console default to English. Use **简体中文** or **English** in the upper right to switch. Switching reloads the page, so finish any edits first. The `rmq_lang` cookie stores only the language for one year in the current browser, including after sign-out. Environment labels, resource names, messages and raw broker data retain their original values. The preference does not change MCP or API responses.
+
 ## Deploy on Linux amd64
 
 Download all four assets from [GitHub Releases](https://github.com/cokolin/rocketmq-console/releases) into one directory on the Docker host. Run these commands from that directory. The installer preserves an existing configuration.

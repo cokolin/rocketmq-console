@@ -55,7 +55,7 @@ function renderProgress(output, rows, filter, order, selectTopic) {
     return a.topic.localeCompare(b.topic);
   });
   if (!matches.length) {
-    output.replaceChildren(node("div", rows.length ? "没有匹配的 Topic" : "当前 Broker 暂无消费位点记录", "empty"));
+    output.replaceChildren(node("div", rows.length ? tr("没有匹配的 Topic") : tr("当前 Broker 暂无消费位点记录"), "empty"));
     return;
   }
   let maxLag = 1, maxRate = 1;
@@ -64,9 +64,9 @@ function renderProgress(output, rows, filter, order, selectTopic) {
     maxRate = Math.max(maxRate, row.incoming ?? 0, row.ack ?? 0);
   }
   const metrics = [
-    ["lag", "堆积（条）", maxLag],
-    ["incoming", "写入速度（条/秒）", maxRate],
-    ["ack", "ACK 速度（条/秒）", maxRate]
+    ["lag", tr("堆积（条）"), maxLag],
+    ["incoming", tr("写入速度（条/秒）"), maxRate],
+    ["ack", tr("ACK 速度（条/秒）"), maxRate]
   ];
   const chart = node("table", null, "progress-chart");
   const header = chart.createTHead().insertRow();
@@ -85,7 +85,7 @@ function renderProgress(output, rows, filter, order, selectTopic) {
     for (const [key,,maxValue] of metrics) {
       const cell = line.insertCell();
       const value = row[key];
-      cell.textContent = value === null ? "—" : value.toLocaleString("zh-CN",{maximumFractionDigits:2});
+      cell.textContent = value === null ? "—" : value.toLocaleString(uiLocale,{maximumFractionDigits:2});
       if (value !== null) {
         const bar = node("meter", null, "progress-" + key);
         bar.max = maxValue;
@@ -102,16 +102,16 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
   const controls = node("div", null, "bar progress-controls");
   const filter = node("input");
   filter.type = "search";
-  filter.placeholder = "筛选 Topic";
-  filter.setAttribute("aria-label", "筛选 Topic");
+  filter.placeholder = tr("筛选 Topic");
+  filter.setAttribute("aria-label", tr("筛选 Topic"));
   const order = node("select");
-  order.setAttribute("aria-label", "指标排序");
-  choices(order, [["lag","按堆积排序"],["incoming","写入速度排序"],["ack","ACK速度排序"]]);
-  const refresh = button("立即刷新", () => collect(false), "link");
-  const picker = button("选择其他 Topic",loadTopics);
+  order.setAttribute("aria-label", tr("指标排序"));
+  choices(order, [["lag",tr("按堆积排序")],["incoming",tr("写入速度排序")],["ack",tr("ACK速度排序")]]);
+  const refresh = button(tr("立即刷新"), () => collect(false), "link");
+  const picker = button(tr("选择其他 Topic"),loadTopics);
   const topics = node("select");
   topics.hidden = true;
-  topics.setAttribute("aria-label","选择集群中的 Topic");
+  topics.setAttribute("aria-label",tr("选择集群中的 Topic"));
   topics.onchange = () => {
     if (topics.value) chooseTopic(topics.value);
     topics.value = "";
@@ -122,8 +122,8 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
       const data = await request("topic-names",{cluster:el("cluster").value},signal);
       if (signal.aborted) return;
       const names = data.rows.filter(row=>!row.system).map(row=>row.name);
-      if (!names.length) throw Error("当前集群暂无业务 Topic");
-      choices(topics,[["","请选择 Topic"],...names]);
+      if (!names.length) throw Error(tr("当前集群暂无业务 Topic"));
+      choices(topics,[["",tr("请选择 Topic")],...names]);
       picker.hidden = true;
       topics.hidden = false;
       topics.focus();
@@ -134,16 +134,16 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
     }
   }
   controls.append(filter, order, refresh, picker, topics);
-  const caption = node("p", "当前 Broker " + broker + " · 约每 10 秒采样", "progress-note");
+  const caption = node("p", tr("当前 Broker ") + broker + tr(" · 约每 10 秒采样"), "progress-note");
   const status = node("p", null, "progress-note");
   status.setAttribute("role", "status");
   const output = node("div", null, "progress-scroll");
-  const note = node("p", "堆积按队列末尾位点与已提交消费位点之差汇总。写入和 ACK 速度按两次采样间的位点增量估算。", "progress-note");
+  const note = node("p", tr("堆积按队列末尾位点与已提交消费位点之差汇总。写入和 ACK 速度按两次采样间的位点增量估算。"), "progress-note");
   section.append(caption, controls, status, output, note);
-  if (!initialStats?.error) {
+  if (initialStats && !initialStats.error) {
     const raw = node("details", null, "progress-raw");
     const data = node("div");
-    raw.append(node("summary", "打开详情时的 Broker 位点"), data);
+    raw.append(node("summary", tr("打开详情时的 Broker 位点")), data);
     showData(data, initialStats);
     section.append(raw);
   }
@@ -155,7 +155,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
     sampleStatus.textContent = status.textContent;
     const visible = (previous?.queues ?? []).filter(queue => queue.topic === topic);
     if (!visible.length) {
-      queueRows.textContent = "当前 Broker 暂无该 Topic 的队列位点记录。";
+      queueRows.textContent = tr("当前 Broker 暂无该 Topic 的队列位点记录。");
       return;
     }
     table(queueRows, visible.sort((a,b) => a.brokerName.localeCompare(b.brokerName) || a.queueId-b.queueId)
@@ -164,7 +164,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
         末尾位点:q.brokerOffset,
         堆积:q.consumerOffset == null || BigInt(q.consumerOffset) < 0n ? null :
           String(BigInt(q.brokerOffset) > BigInt(q.consumerOffset) ? BigInt(q.brokerOffset)-BigInt(q.consumerOffset) : 0n),
-        "最后已消费消息的入库时间":q.lastTimestamp ? new Date(q.lastTimestamp).toLocaleString("zh-CN") : null
+        "最后已消费消息的入库时间":q.lastTimestamp ? new Date(q.lastTimestamp).toLocaleString(uiLocale) : null
       })));
   }
   function chooseTopic(topic) {
@@ -174,12 +174,12 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
     const heading = node("h2",topic);
     heading.id = "topic-progress-heading";
     modal.setAttribute("aria-labelledby",heading.id);
-    const close = button("关闭",()=>modal.close());
+    const close = button(tr("关闭"),()=>modal.close());
     header.append(heading,close);
     const sampleStatus = node("p",null,"progress-note");
     const queueRows = node("div",null,"progress-scroll queue-list");
     modal.append(header,node("p",[env().label,el("cluster").value,group,broker].join(" / "),"reset-scope"),
-      node("h3","分队列位点"),sampleStatus,queueRows);
+      node("h3",tr("分队列位点")),sampleStatus,queueRows);
     const controller = new AbortController();
     topicView = {modal,topic,queueRows,sampleStatus};
     modal.oncancel = event => { if (close.disabled) event.preventDefault(); };
@@ -205,8 +205,8 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
   function show(current) {
     rows = summarizeProgress(current, previous);
     status.textContent = previous
-      ? "采样于 " + clock(current.sampledAt) + " · — 表示暂无可用数据"
-      : "采样于 " + clock(current.sampledAt) + " · 正在等待下一次采样计算速度";
+      ? tr("采样于 ") + clock(current.sampledAt) + tr(" · — 表示暂无可用数据")
+      : tr("采样于 ") + clock(current.sampledAt) + tr(" · 正在等待下一次采样计算速度");
     previous = current;
     update();
     showQueues();
@@ -240,7 +240,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
       }
     } catch (err) {
       if (!signal.aborted) {
-        status.textContent = (rows.length ? "刷新失败，保留上次图表。 " : "读取失败。 ") + err.message;
+        status.textContent = (rows.length ? tr("刷新失败，保留上次图表。 ") : tr("读取失败。 ")) + err.message;
         if (topicView) topicView.sampleStatus.textContent = status.textContent;
         previous = undefined;
       }
@@ -253,7 +253,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, sign
   }
 
   if (sample) show(sample);
-  else status.textContent = initialStats?.error ?? "Broker 暂未返回可用的消费队列位点";
+  else status.textContent = uiError(initialStats?.error) ?? tr("Broker 暂未返回可用的消费队列位点");
   schedule();
   async function refreshProgress() {
     await pendingSample;

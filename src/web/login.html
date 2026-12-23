@@ -1,19 +1,21 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 · RocketMQ 管理台</title>
+<title data-zh="登录 · RocketMQ 管理台">Sign in · RocketMQ Console</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/i18n.js" defer></script>
 <script src="/login.js" defer></script>
 </head>
 <body class="login">
+<button type="button" id="language" lang="zh-CN">简体中文</button>
 <form class="panel" method="post" autocomplete="off">
-  <h1>RocketMQ 管理台</h1>
-  <label>环境<select name="environment" required></select></label>
-  <label>ACL 用户名<input name="username" required autofocus autocomplete="off"></label>
-  <label>ACL 密码<input name="password" type="password" required autocomplete="off"></label>
-  <button disabled>登录</button>
+  <h1 data-zh="RocketMQ 管理台">RocketMQ Console</h1>
+  <label data-zh="环境">Environment<select name="environment" required></select></label>
+  <label data-zh="ACL 用户名">ACL username<input name="username" required autofocus autocomplete="off"></label>
+  <label data-zh="ACL 密码">ACL password<input name="password" type="password" required autocomplete="off"></label>
+  <button disabled data-zh="登录">Sign in</button>
   <div role="alert" id="status"></div>
 </form>
 </body>

@@ -4,6 +4,10 @@
 
 通过浏览器或 MCP 客户端管理 RocketMQ 5.5 集群。Web 界面和可选的 MCP 端点共用一个 Go 服务，通过 Remoting 协议访问 NameServer 和 Broker。
 
+## 界面语言
+
+登录页和控制台首次访问默认英文。点击右上角的 **简体中文** 或 **English** 切换语言。切换会重新加载页面，请先完成编辑。当前浏览器通过 `rmq_lang` Cookie 保存语言偏好一年，登出后仍有效。环境名、资源名称、消息内容及 Broker 原始数据保持原文。语言选择不影响 MCP 或 API 返回值。
+
 ## Linux amd64 部署
 
 从 [GitHub Releases](https://github.com/cokolin/rocketmq-console/releases) 下载四个附件，放到 Docker 宿主机的同一目录，在该目录执行下列命令。已有配置文件会保留。

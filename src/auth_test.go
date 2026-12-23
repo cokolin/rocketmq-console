@@ -67,3 +67,19 @@ func TestSessionLifetime(t *testing.T) {
 		t.Error("session lifetime exceeded")
 	}
 }
+
+func TestLanguageCookieDoesNotGrantAccess(t *testing.T) {
+	store := newSessions(configuration{})
+	h := store.handler(nil, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for path, want := range map[string]int{"/i18n.js": 200, "/app.js": 303, "/api/environments": 401} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.AddCookie(&http.Cookie{Name: "rmq_lang", Value: "zh-CN"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%s got %d, want %d", path, w.Code, want)
+		}
+	}
+}

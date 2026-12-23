@@ -97,7 +97,7 @@ func (s *sessionStore) handler(envs map[string]environment, verify func(context.
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		switch r.URL.Path {
-		case "/login.html", "/login.js", "/style.css", "/api/login-options":
+		case "/login.html", "/login.js", "/i18n.js", "/style.css", "/api/login-options":
 			next.ServeHTTP(w, r)
 			return
 		case "/api/login", "/api/logout":

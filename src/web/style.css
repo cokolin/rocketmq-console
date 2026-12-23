@@ -34,7 +34,7 @@ main { max-width: 1480px; margin: 20px auto; padding: 0 20px; }
 .panel { background: #fff; border: 1px solid #dce6eb; border-radius: 12px; padding: 22px; margin-bottom: 16px; }
 h2 { margin: 0 0 16px; font-size: 19px; }
 label { display: flex; align-items: center; gap: 8px; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 12px; margin: 15px 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; margin: 15px 0; }
 .fields label { display: grid; grid-template-columns: 1fr; gap: 4px; font-size: 13px; }
 select, input { min-width: 0; padding: 7px 10px; border: 1px solid #c5d5da; border-radius: 6px; color: #17313b; background: #fff; font: inherit; }
 button { background: #145c59; border: 0; border-radius: 6px; color: white; padding: 8px 14px; font: inherit; cursor: pointer; }
@@ -73,7 +73,7 @@ tr:hover td { background:#f6fafb; }
 .danger { color:#b03737; }
 .badge { background:#eff4fa; color:#365779; border-radius:4px; font:600 13px system-ui; padding:4px 8px; }
 .empty { text-align:center; padding:42px; color:#607887; }
-dialog { width:min(820px,94vw); border:none; border-radius:12px; padding:24px; color:inherit; }
+dialog { width:min(900px,94vw); border:none; border-radius:12px; padding:24px; color:inherit; }
 dialog::backdrop { background:#10293566; }
 dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
 #group-heading { overflow-wrap:anywhere; }
@@ -86,7 +86,7 @@ dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
 .topic-progress .queue-list table { min-width:760px; }
 .topic-progress .queue-list th { position:sticky; top:0; }
 .topic-progress .reset-block form { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
-.topic-progress .reset-block .fields { margin:0; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); flex:1 1 220px; }
+.topic-progress .reset-block .fields { margin:0; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); flex:1 1 280px; min-width:0; }
 .topic-progress .reset-block form p { flex-basis:100%; }
 .topic-progress .reset-block form label { flex-wrap:wrap; }
 .topic-progress .reset-block form input { max-width:100%; }
@@ -125,10 +125,10 @@ dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
   th,td { padding:6px; }
   .bar,#toolbar { gap:7px; }
 }
-#logout { background:transparent; border:1px solid #64858e; padding:5px 12px; white-space:nowrap; }
-#logout:hover { background:#1c414e; }
+#language,#logout { background:transparent; border:1px solid #64858e; padding:5px 12px; white-space:nowrap; }
+#language:hover,#logout:hover { background:#1c414e; }
 .login { display:grid; place-items:center; min-height:100vh; padding:16px; }
-.login .panel { width:min(380px,100%); padding:32px; display:grid; gap:18px; }
+.login .panel { width:min(440px,100%); padding:32px; display:grid; gap:18px; }
 .login h1 { margin:0; font-size:22px; }
 .login label { display:grid; gap:6px; }
 .login input,.login button { padding:10px 12px; }
@@ -181,7 +181,7 @@ dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
 .producers td { white-space:pre-line; vertical-align:top; }
 #backlog-rows table { min-width:720px; }
 #backlog-more { margin-top:12px; }
-@media(max-width:1120px) {
+@media(max-width:1280px) {
   #overview-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 12px; }
   header { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
   #tabs { grid-area:2 / 1 / 3 / -1; }
@@ -197,3 +197,13 @@ dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
   .environment-controls { flex-wrap:wrap; }
   .home-title h2 { width:100%; }
 }
+
+.login #language { position:absolute; top:12px; right:16px; color:#145c59; background:white; }
+.login { padding-top:60px; }
+.login label { grid-template-columns:minmax(0,1fr); }
+#search,.progress-controls input { width:min(310px,100%); }
+.home-title select,.progress-controls select { max-width:100%; }
+#home-topic { min-width:min(240px,100%); }
+.fields label:has(> :is([name=topic],[name=group],[name=messageId],[name=key],[name=resources],[name=sourceIps])) { grid-column:1 / -1; }
+.reset-block form label { min-width:0; overflow-wrap:anywhere; }
+.reset-block form label > input:not([name]) { width:min(340px,100%); }

@@ -44,6 +44,7 @@ $platforms = @(
 
 function New-ConsolePackage {
     if (Get-Command node -ErrorAction SilentlyContinue) {
+        node --test tests/i18n.test.cjs
         foreach ($script in Get-ChildItem -LiteralPath src/web -Filter '*.js') {
             node --check $script.FullName
         }
@@ -85,6 +86,10 @@ function Publish-ConsolePackage($platform) {
     $release = Invoke-ReleaseAPI @{ Uri="$api/tags/$tag"; Headers=$headers } -AllowMissing
     if (!$release) {
         $notes = "## RocketMQ Console $tag`n`n- Web 管理台支持集群、Topic、消费组、生产者、消息查询及 ACL 管理。`n- 支持多环境 TOML 配置和可选的远程 MCP 端点 /mcp/{环境}，默认关闭。`n`n## Docker 部署（Linux amd64）`n`n1. 下载四个附件到同一目录，执行 sha256sum -c SHA256SUMS 校验镜像。`n2. 首次部署复制 config.example.toml 为 config.toml，按环境填写 NameServer 和权限。升级时请保留实际配置。`n3. 按 docker-compose.yml 注释导入 rocketmq-console:$number 并启动。远程访问请使用 HTTPS。`n`nCommit $head"
+        $notesPath = Join-Path $PSScriptRoot "releases/$tag.md"
+        if (Test-Path -LiteralPath $notesPath) {
+            $notes = (Get-Content -Raw -LiteralPath $notesPath) + "`nCommit $head"
+        }
         $body = @{ tag_name=$tag; name=$title; body=$notes; target_commitish=$head }
         if (!$github) { $body.access_token = $platform.Token }
         $release = Invoke-ReleaseAPI @{ Method='Post'; Uri=$api; Headers=$headers; ContentType='application/json'; Body=($body | ConvertTo-Json -Compress) }

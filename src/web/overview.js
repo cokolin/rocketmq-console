@@ -4,7 +4,7 @@ let overviewTimer;
 const samples = [];
 const colors = ["#087f79","#4d65cb"];
 const rateKeys = ["putTps","getTransferredTps"];
-const fmt = value => Number.isFinite(value) ? value.toLocaleString("zh-CN",{maximumFractionDigits:2}) : "—";
+const fmt = value => Number.isFinite(value) ? value.toLocaleString(uiLocale,{maximumFractionDigits:2}) : "—";
 const clock = time => new Date(time).toTimeString().slice(0,8);
 
 function metric(m,key,index=0) {
@@ -22,7 +22,7 @@ function svgNode(tag, attrs, text) {
 function chart(title, caption, points, bars) {
   const card = node("section",null,"panel chart");
   const row = node("div",null,"bar");
-  row.append(node("h3",title),node("span","写入","put"),node("span","投递","out"));
+  row.append(node("h3",title),node("span",tr("写入"),"put"),node("span",tr("投递"),"out"));
   card.append(row,node("small",caption));
   const svg = svgNode("svg",{viewBox:"0 0 520 208",role:"img","aria-label":title});
   const max = Math.max(1,...points.flatMap(p=>p.values).filter(Number.isFinite));
@@ -62,7 +62,7 @@ function chart(title, caption, points, bars) {
         last={px,py};
         shape=svgNode("circle",{cx:px,cy:py,r:points.length>30?2:4,fill:color});
       }
-      shape.append(svgNode("title",{},p.label+" · "+(j?"投递 ":"写入 ")+fmt(v)+" 条/秒"));
+      shape.append(svgNode("title",{},p.label+" · "+(j?tr("投递 "):tr("写入 "))+fmt(v)+tr(" 条/秒")));
       svg.append(shape);
     });
   });
@@ -78,11 +78,11 @@ function renderOverview(items, scope, trendMinutes) {
     return values.length ? values.reduce((total,value)=>total+value,0) : NaN;
   };
   const topicKeys = ["written","delivered"];
-  const brokerAverages = ["10 秒","1 分钟","10 分钟"].map((label,index)=>({
+  const brokerAverages = [tr("10 秒"),tr("1 分钟"),tr("10 分钟")].map((label,index)=>({
       label,values:rateKeys.map(key=>sum(item=>metric(item.metrics,key,index)))
   }));
-  const extended = [["1 小时","statsHour"],["24 小时","statsDay"]];
-  const windows = topic ? [["1 分钟","statsMinute"],...extended] : extended;
+  const extended = [[tr("1 小时"),"statsHour"],[tr("24 小时"),"statsDay"]];
+  const windows = topic ? [[tr("1 分钟"),"statsMinute"],...extended] : extended;
   const averages = [
     ...(topic ? [] : brokerAverages),
     ...windows.map(([label,window])=>({
@@ -93,26 +93,26 @@ function renderOverview(items, scope, trendMinutes) {
     const diff=metric(metrics,key+"TodayNow")-metric(metrics,key+"TodayMorning");
     return diff>=0 ? diff : NaN;
   });
-  const windowLabel = topic ? "近 1 分钟" : "近 10 秒";
+  const windowLabel = topic ? tr("近 1 分钟") : tr("近 10 秒");
   const volumes = topic
-    ? topicKeys.map((key,i)=>["近 1 小时"+["写入","投递"][i],sum(item=>item.traffic?.[key]?.statsHour?.sum),"条"])
-    : [["今日写入",daily("msgPutTotal"),"条"],["今日投递",daily("msgGetTotal"),"条"]];
+    ? topicKeys.map((key,i)=>[tr("近 1 小时")+[tr("写入"),tr("投递")][i],sum(item=>item.traffic?.[key]?.statsHour?.sum),tr("条")])
+    : [[tr("今日写入"),daily("msgPutTotal"),tr("条")],[tr("今日投递"),daily("msgGetTotal"),tr("条")]];
   const now = Date.now();
   const warning = el("home-warning");
   warning.hidden = items.length>0 && good.length===items.length && !items.some(item=>item.error);
-  warning.textContent = items.length ? ["部分指标不可用，汇总仅包含成功读取的数据。",
-    ...items.filter(item=>item.error).map(item=>item.name+"："+item.error)].join(" ")
-    : topic ? "所选集群没有此 Topic 的 Broker。":"所选范围没有注册 Broker。";
-  el("sample-time").textContent = "更新于 "+clock(now)+" · 主节点 "+good.length+"/"+items.length;
+  warning.textContent = items.length ? [tr("部分指标不可用，汇总仅包含成功读取的数据。"),
+    ...items.filter(item=>item.error).map(item=>item.name+tr("：")+uiError(item.error))].join(" ")
+    : topic ? tr("所选集群没有此 Topic 的 Broker。"):tr("所选范围没有注册 Broker。");
+  el("sample-time").textContent = tr("更新于 ")+clock(now)+tr(" · 主节点 ")+good.length+"/"+items.length;
   el("totals").replaceChildren(...[
-    ["写入量",Math.round(averages[0].values[0]*10),"条/10秒"],
-    ["投递量",Math.round(averages[0].values[1]*10),"条/10秒"],
+    [tr("写入量"),Math.round(averages[0].values[0]*10),tr("条/10秒")],
+    [tr("投递量"),Math.round(averages[0].values[1]*10),tr("条/10秒")],
     ...volumes
   ].map(([title,v,unit])=>{
     const card=node("div",null,"panel metric");
     const heading = node("span",title);
     heading.append(node("small",unit));
-    if (unit === "条/10秒") heading.title = "按"+windowLabel+"的平均 TPS 折算";
+    if (unit === tr("条/10秒")) heading.title = tr("按")+windowLabel+tr("的平均 TPS 折算");
     card.append(heading,node("strong",fmt(v)));
     return card;
   }));
@@ -123,7 +123,7 @@ function renderOverview(items, scope, trendMinutes) {
   samples.push(sample);
   while (samples.length>720 || now-samples[0].time>3600000) samples.shift();
   el("charts").replaceChildren(
-    chart("吞吐量对比","各窗口均值 · 1 小时和 24 小时使用 Broker 定期汇总",averages,true),
+    chart(tr("吞吐量对比"),tr("各窗口均值 · 1 小时和 24 小时使用 Broker 定期汇总"),averages,true),
     overviewTrend(windowLabel, trendMinutes)
   );
 }
@@ -131,7 +131,7 @@ function renderOverview(items, scope, trendMinutes) {
 function overviewTrend(windowLabel, minutes) {
   const cutoff = Date.now()-minutes*60000;
   const points = samples.filter(sample=>sample.time>=cutoff);
-  return chart("吞吐量趋势",windowLabel+"均值 · 近 "+minutes+" 分钟 · "+points.length+" 个页面采样点",points,false);
+  return chart(tr("吞吐量趋势"),windowLabel+tr("均值 · 近 ")+minutes+tr(" 分钟 · ")+points.length+tr(" 个页面采样点"),points,false);
 }
 
 function stopOverview() {
@@ -160,11 +160,11 @@ function setupOverviewBacklog(signal) {
   function render() {
     table(output,rows.slice(0,visible).map(row=>({
       集群:row.cluster, Broker:row.broker, Topic:row.topic, 消费组:row.group,
-      "堆积（条）":BigInt(row.lag).toLocaleString("zh-CN"),
+      "堆积（条）":BigInt(row.lag).toLocaleString(uiLocale),
       "写入速度（条/秒）":fmt(row.writeTps), "消费速度（投递，条/秒）":fmt(row.consumeTps)
     })));
     more.hidden = visible>=rows.length;
-    more.textContent = "显示更多（"+Math.min(visible,rows.length)+"/"+rows.length+"）";
+    more.textContent = tr("显示更多（")+Math.min(visible,rows.length)+"/"+rows.length+tr("）");
   }
   async function refresh(background = false) {
     if (!scope || signal.aborted) return;
@@ -173,7 +173,7 @@ function setupOverviewBacklog(signal) {
     const controller = new AbortController();
     pending = controller;
     button.disabled = true;
-    if (!background) status.textContent = "正在读取各主 Broker 的消费堆积…";
+    if (!background) status.textContent = tr("正在读取各主 Broker 的消费堆积…");
     try {
       const result = await call({environment:env().id,action:"overview-backlog",...scope},controller.signal,background);
       if (controller.signal.aborted) return;
@@ -181,18 +181,18 @@ function setupOverviewBacklog(signal) {
       const {total,pairs} = summarizeBacklog(rows);
       const warnings = result.warnings ?? [];
       const prefix = result.partial ? "≥ " : "";
-      totalLabel.textContent = result.partial && !rows.length ? "—" : prefix + total.toLocaleString("zh-CN");
+      totalLabel.textContent = result.partial && !rows.length ? "—" : prefix + total.toLocaleString(uiLocale);
       pairLabel.textContent = result.partial && !rows.length ? "—" : prefix + fmt(pairs);
-      status.textContent = rows.length+" 条 @ "+clock(result.sampledAt);
+      status.textContent = rows.length+tr(" 条 @ ")+clock(result.sampledAt);
       warning.hidden = !warnings.length;
-      warning.textContent = warnings.join("。");
+      warning.textContent = warnings.map(uiError).join(tr("。"));
       render();
     } catch (err) {
       if (!controller.signal.aborted) {
         totalLabel.textContent = pairLabel.textContent = "—";
         status.textContent = "";
         warning.hidden = false;
-        warning.textContent = (rows.length ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
+        warning.textContent = (rows.length ? tr("刷新失败，显示上次数据。") : tr("读取失败。"))+err.message;
       }
     } finally {
       if (!controller.signal.aborted) button.disabled = false;
@@ -241,7 +241,7 @@ function startOverview(signal) {
       displayedScope = undefined;
       samples.length = 0;
       for (const id of ["totals","charts"]) el(id).replaceChildren();
-      el("sample-time").textContent = "正在读取…";
+      el("sample-time").textContent = tr("正在读取…");
       warning.hidden = true;
     };
     reload.disabled=interval.disabled=true;
@@ -252,7 +252,7 @@ function startOverview(signal) {
         const state = await read("clusters");
         if (controller.signal.aborted) return;
         const clusters = Object.keys(state.clusterAddrTable ?? {}).sort();
-        choices(cluster, [["","全部集群"], ...clusters],clusters[0]);
+        choices(cluster, [["",tr("全部集群")], ...clusters],clusters[0]);
         cluster.disabled = false;
         initialized = true;
       }
@@ -263,10 +263,10 @@ function startOverview(signal) {
         topicsCluster = undefined;
         backlogScope = undefined;
         topic.disabled = true;
-        choices(topic,[["","全部 Topic"]]);
+        choices(topic,[["",tr("全部 Topic")]]);
         const names = await read("topic-names",{cluster:selectedCluster});
         if (controller.signal.aborted) return;
-        choices(topic, [["","全部 Topic"], ...(names.rows ?? []).filter(row=>!row.system).map(row=>row.name)]);
+        choices(topic, [["",tr("全部 Topic")], ...(names.rows ?? []).filter(row=>!row.system).map(row=>row.name)]);
         topicsCluster = selectedCluster;
         topic.disabled = false;
       }
@@ -279,8 +279,8 @@ function startOverview(signal) {
       } else {
         backlog.refresh(background);
       }
-      el("home-scope").textContent = (scope.cluster || "全部集群") + " / " + (scope.topic || "全部 Topic") +
-        (scope.topic ? " · 投递按 Broker 报告的消费组汇总" : " · 主 Broker 运行指标汇总");
+      el("home-scope").textContent = (scope.cluster || tr("全部集群")) + " / " + (scope.topic || tr("全部 Topic")) +
+        (scope.topic ? tr(" · 投递按 Broker 报告的消费组汇总") : tr(" · 主 Broker 运行指标汇总"));
       const result = await read("overview",{...scope,includeTraffic:"true"});
       if (!controller.signal.aborted) {
         renderOverview(result,scope,Number(trend.value));
@@ -289,7 +289,7 @@ function startOverview(signal) {
     } catch (err) {
       if (controller.signal.aborted) return;
       warning.hidden = false;
-      warning.textContent = (displayedScope ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
+      warning.textContent = (displayedScope ? tr("刷新失败，显示上次数据。") : tr("读取失败。"))+err.message;
       if (!displayedScope) el("sample-time").textContent = "";
     } finally {
       if (!controller.signal.aborted) {
@@ -302,7 +302,7 @@ function startOverview(signal) {
   interval.onchange=schedule;
   trend.onchange=()=>{
     const current = el("charts").lastElementChild;
-    if (current) current.replaceWith(overviewTrend(topic.value ? "近 1 分钟" : "近 10 秒",Number(trend.value)));
+    if (current) current.replaceWith(overviewTrend(topic.value ? tr("近 1 分钟") : tr("近 10 秒"),Number(trend.value)));
   };
   cluster.onchange=()=>refresh(false);
   topic.onchange=()=>refresh(false);
