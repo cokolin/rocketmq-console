@@ -35,10 +35,10 @@ function chart(title, caption, points, bars) {
     svg.append(svgNode("line",{x1:60,x2:502,y1:y(v),y2:y(v),stroke:"#e2eaf0"}),
       svgNode("text",{x:52,y:y(v)+4,"text-anchor":"end"},number.format(v)));
   }
-  const start = points[0].time;
-  const range = points.at(-1).time-start;
-  const x = (p,i) => bars ? 138+i*146 : range ? 78+402*(p.time-start)/range : 279;
-  const ticks = bars ? [0,1,2] : [...new Set([0,points.length-1])];
+  const start = points[0]?.time;
+  const range = points.at(-1)?.time-start;
+  const x = (p,i) => bars ? 60+(i+.5)*442/points.length : range ? 78+402*(p.time-start)/range : 279;
+  const ticks = bars ? points.map((_,i)=>i) : points.length ? [...new Set([0,points.length-1])] : [];
   for (const i of ticks) {
     const p=points[i];
     svg.append(svgNode("text",{x:x(p,i),y:198,"text-anchor":"middle"},p.label));
@@ -70,63 +70,155 @@ function chart(title, caption, points, bars) {
   return card;
 }
 
-function renderOverview(items) {
-  const good = items.filter(item=>item.metrics);
-  const sum = read => good.length ? good.reduce((total,item)=>total+read(item.metrics),0) : NaN;
-  const averages = ["10 秒","1 分钟","10 分钟"].map((label,index)=>({
-    label,values:rateKeys.map(key=>sum(m=>metric(m,key,index)))
+function renderOverview(items, scope, trendMinutes) {
+  const topic = scope.topic;
+  const good = items.filter(item=>topic ? item.traffic?.written || item.traffic?.delivered : item.metrics);
+  const sum = read => {
+    const values = items.map(read).filter(Number.isFinite);
+    return values.length ? values.reduce((total,value)=>total+value,0) : NaN;
+  };
+  const topicKeys = ["written","delivered"];
+  const brokerAverages = ["10 秒","1 分钟","10 分钟"].map((label,index)=>({
+      label,values:rateKeys.map(key=>sum(item=>metric(item.metrics,key,index)))
   }));
-  const daily = key => sum(m=>{
-    const diff=metric(m,key+"TodayNow")-metric(m,key+"TodayMorning");
+  const extended = [["1 小时","statsHour"],["24 小时","statsDay"]];
+  const windows = topic ? [["1 分钟","statsMinute"],...extended] : extended;
+  const averages = [
+    ...(topic ? [] : brokerAverages),
+    ...windows.map(([label,window])=>({
+      label,values:topicKeys.map(key=>sum(item=>item.traffic?.[key]?.[window]?.tps))
+    }))
+  ];
+  const daily = key => sum(({metrics})=>{
+    const diff=metric(metrics,key+"TodayNow")-metric(metrics,key+"TodayMorning");
     return diff>=0 ? diff : NaN;
   });
+  const windowLabel = topic ? "近 1 分钟" : "近 10 秒";
+  const volumes = topic
+    ? topicKeys.map((key,i)=>["近 1 小时"+["写入","投递"][i],sum(item=>item.traffic?.[key]?.statsHour?.sum),"条"])
+    : [["今日写入",daily("msgPutTotal"),"条"],["今日投递",daily("msgGetTotal"),"条"]];
   const now = Date.now();
   const warning = el("home-warning");
-  warning.hidden = good.length===items.length && items.length>0;
-  warning.textContent = items.length ? "部分主节点不可用，汇总仅包含成功读取的节点。":"当前环境没有注册 Broker";
+  warning.hidden = items.length>0 && good.length===items.length && !items.some(item=>item.error);
+  warning.textContent = items.length ? ["部分指标不可用，汇总仅包含成功读取的数据。",
+    ...items.filter(item=>item.error).map(item=>item.name+"："+item.error)].join(" ")
+    : topic ? "所选集群没有此 Topic 的 Broker。":"所选范围没有注册 Broker。";
   el("sample-time").textContent = "更新于 "+clock(now)+" · 主节点 "+good.length+"/"+items.length;
   el("totals").replaceChildren(...[
-    ["写入 TPS",averages[0].values[0],"近 10 秒平均 · 条/秒"],
-    ["投递 TPS",averages[0].values[1],"近 10 秒平均 · 条/秒"],
-    ["今日写入",daily("msgPutTotal"),"条"],
-    ["今日投递",daily("msgGetTotal"),"条"]
+    ["写入量",Math.round(averages[0].values[0]*10),"条/10秒"],
+    ["投递量",Math.round(averages[0].values[1]*10),"条/10秒"],
+    ...volumes
   ].map(([title,v,unit])=>{
     const card=node("div",null,"panel metric");
-    card.append(node("span",title),node("strong",fmt(v)),node("small",unit));
+    const heading = node("span",title);
+    heading.append(node("small",unit));
+    if (unit === "条/10秒") heading.title = "按"+windowLabel+"的平均 TPS 折算";
+    card.append(heading,node("strong",fmt(v)));
     return card;
   }));
-  const sample={coverage:JSON.stringify(good.map(item=>[item.cluster,item.name])),time:now,label:clock(now),values:averages[0].values};
+  const sample={coverage:JSON.stringify([scope,good.map(item=>[item.cluster,item.name,
+    !!item.traffic?.written,!!item.traffic?.delivered])]),time:now,label:clock(now),values:averages[0].values};
   const previous = samples.at(-1);
   if (previous && previous.coverage !== sample.coverage) samples.length = 0;
   samples.push(sample);
-  while (samples.length>120 || now-samples[0].time>1800000) samples.shift();
+  while (samples.length>720 || now-samples[0].time>3600000) samples.shift();
   el("charts").replaceChildren(
-    chart("吞吐量对比","各时间窗口均值 · 条/秒 · 破折号表示暂无数据",averages,true),
-    chart("实时趋势","当前页面已采样 "+samples.length+" 次 · 条/秒",samples,false)
+    chart("吞吐量对比","各窗口均值 · 1 小时和 24 小时使用 Broker 定期汇总",averages,true),
+    overviewTrend(windowLabel, trendMinutes)
   );
-  table(el("nodes"),items.map(({cluster,name,metrics:m,error})=>({
-    集群:cluster,Broker:name,状态:error||"已采集",版本:m?.brokerVersionDesc,
-    "写入 TPS":fmt(metric(m,"putTps")),"投递 TPS":fmt(metric(m,"getTransferredTps")),
-    "索引分发积压（字节）":fmt(metric(m,"dispatchBehindBytes")),
-    累计写入失败:fmt(metric(m,"putMessageFailedTimes"))
-  })));
+}
+
+function overviewTrend(windowLabel, minutes) {
+  const cutoff = Date.now()-minutes*60000;
+  const points = samples.filter(sample=>sample.time>=cutoff);
+  return chart("吞吐量趋势",windowLabel+"均值 · 近 "+minutes+" 分钟 · "+points.length+" 个页面采样点",points,false);
 }
 
 function stopOverview() {
   clearTimeout(overviewTimer);
 }
 
+function summarizeBacklog(rows) {
+  const pairs = new Set();
+  let total = 0n;
+  for (const row of rows) {
+    const lag = BigInt(row.lag);
+    if (lag <= 0n) continue;
+    total += lag;
+    pairs.add(JSON.stringify([row.group,row.topic]));
+  }
+  return {total, pairs:pairs.size};
+}
+
+function setupOverviewBacklog(signal) {
+  const button = el("backlog-refresh"), more = el("backlog-more");
+  const status = el("backlog-status"), output = el("backlog-rows");
+  const totalLabel = el("backlog-total"), pairLabel = el("backlog-pairs");
+  let pending, scope, rows = [], visible;
+  signal.addEventListener("abort",()=>pending?.abort(),{once:true});
+  function render() {
+    table(output,rows.slice(0,visible).map(row=>({
+      集群:row.cluster, Broker:row.broker, Topic:row.topic, 消费组:row.group,
+      "堆积（条）":BigInt(row.lag).toLocaleString("zh-CN"),
+      "写入速度（条/秒）":fmt(row.writeTps), "消费速度（投递，条/秒）":fmt(row.consumeTps)
+    })));
+    more.hidden = visible>=rows.length;
+    more.textContent = "显示更多（"+Math.min(visible,rows.length)+"/"+rows.length+"）";
+  }
+  async function refresh(background = false) {
+    if (!scope || signal.aborted) return;
+    if (background && button.disabled) return;
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    button.disabled = true;
+    if (!background) status.textContent = "正在读取各主 Broker 的消费堆积…";
+    try {
+      const result = await call({environment:env().id,action:"overview-backlog",...scope},controller.signal,background);
+      if (controller.signal.aborted) return;
+      rows = result.rows;
+      const {total,pairs} = summarizeBacklog(rows);
+      const warnings = result.warnings ?? [];
+      const prefix = result.partial ? "≥ " : "";
+      totalLabel.textContent = result.partial && !rows.length ? "—" : prefix + total.toLocaleString("zh-CN");
+      pairLabel.textContent = result.partial && !rows.length ? "—" : prefix + fmt(pairs);
+      status.textContent = rows.length+" 条 Broker 明细 · 采样于 "+clock(result.sampledAt) +
+        (warnings.length ? "。"+warnings.join("。") : "");
+      render();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        totalLabel.textContent = pairLabel.textContent = "—";
+        status.textContent = (rows.length ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
+      }
+    } finally {
+      if (!controller.signal.aborted) button.disabled = false;
+    }
+  }
+  button.onclick = () => refresh();
+  more.onclick = () => { visible+=50; render(); };
+  function setScope(selected) {
+    pending?.abort();
+    scope = selected;
+    rows = [];
+    visible = 50;
+    totalLabel.textContent = pairLabel.textContent = "—";
+    output.replaceChildren();
+    more.hidden = true;
+    button.disabled = !scope;
+    status.textContent = "";
+    if (scope) refresh();
+  }
+  return {setScope,refresh};
+}
+
 function startOverview(signal) {
   const reload=el("reload"), interval=el("interval"), cluster=el("home-cluster"), topic=el("home-topic");
+  const trend = el("trend-window");
+  const backlog = setupOverviewBacklog(signal);
   let initialized = false;
-  async function loadFilters() {
-    const [state, names] = await Promise.all([call({environment:env().id,action:"clusters"},signal), call({environment:env().id,action:"topic-names"},signal)]);
-    const clusters = Object.keys(state.clusterAddrTable ?? {}).sort();
-    choices(cluster, [["","全部集群"], ...clusters]);
-    choices(topic, [["","全部 Topic"], ...(names.rows ?? []).filter(row=>!row.system).map(row=>[row.name,row.name])]);
-    if (clusters.length) cluster.value = clusters[0];
-    initialized = true;
-  }
+  let pending, topicsCluster, displayedScope, backlogScope;
+  const warning = el("home-warning");
+  signal.addEventListener("abort",()=>pending?.abort(),{once:true});
   function schedule() {
     stopOverview();
     if (!signal.aborted && Number(interval.value)>0)
@@ -136,17 +228,66 @@ function startOverview(signal) {
     if (signal.aborted) return;
     if (background && document.hidden) return schedule();
     stopOverview();
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const read = (action,data) => call({environment:env().id,action,...data},controller.signal,background);
+    const clearMetrics = () => {
+      displayedScope = undefined;
+      samples.length = 0;
+      for (const id of ["totals","charts"]) el(id).replaceChildren();
+      el("sample-time").textContent = "正在读取…";
+      warning.hidden = true;
+    };
     reload.disabled=interval.disabled=true;
     try {
-      if (!initialized) await loadFilters();
-      const result=await call({environment:env().id,action:"overview",cluster:cluster.value,topic:topic.value},signal,background);
-      if (!signal.aborted) renderOverview(result);
+      if (!initialized) {
+        clearMetrics();
+        cluster.disabled = topic.disabled = true;
+        const state = await read("clusters");
+        if (controller.signal.aborted) return;
+        const clusters = Object.keys(state.clusterAddrTable ?? {}).sort();
+        choices(cluster, [["","全部集群"], ...clusters],clusters[0]);
+        cluster.disabled = false;
+        initialized = true;
+      }
+      const selectedCluster = cluster.value;
+      if (topicsCluster !== selectedCluster) {
+        clearMetrics();
+        backlog.setScope();
+        topicsCluster = undefined;
+        backlogScope = undefined;
+        topic.disabled = true;
+        choices(topic,[["","全部 Topic"]]);
+        const names = await read("topic-names",{cluster:selectedCluster});
+        if (controller.signal.aborted) return;
+        choices(topic, [["","全部 Topic"], ...(names.rows ?? []).filter(row=>!row.system).map(row=>row.name)]);
+        topicsCluster = selectedCluster;
+        topic.disabled = false;
+      }
+      const scope = {cluster:selectedCluster, topic:topic.value};
+      const key = JSON.stringify(scope);
+      if (key !== displayedScope) clearMetrics();
+      if (key !== backlogScope) {
+        backlogScope = key;
+        backlog.setScope(scope);
+      } else {
+        backlog.refresh(background);
+      }
+      el("home-scope").textContent = (scope.cluster || "全部集群") + " / " + (scope.topic || "全部 Topic") +
+        (scope.topic ? " · 投递按 Broker 报告的消费组汇总" : " · 主 Broker 运行指标汇总");
+      const result = await read("overview",{...scope,includeTraffic:"true"});
+      if (!controller.signal.aborted) {
+        renderOverview(result,scope,Number(trend.value));
+        displayedScope = key;
+      }
     } catch (err) {
-      if (signal.aborted) return;
-      el("home-warning").hidden=false;
-      el("home-warning").textContent=(samples.length ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
+      if (controller.signal.aborted) return;
+      warning.hidden = false;
+      warning.textContent = (displayedScope ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
+      if (!displayedScope) el("sample-time").textContent = "";
     } finally {
-      if (!signal.aborted) {
+      if (!controller.signal.aborted) {
         reload.disabled=interval.disabled=false;
         schedule();
       }
@@ -154,7 +295,12 @@ function startOverview(signal) {
   }
   reload.onclick=()=>refresh(false);
   interval.onchange=schedule;
+  trend.onchange=()=>{
+    const current = el("charts").lastElementChild;
+    if (current) current.replaceWith(overviewTrend(topic.value ? "近 1 分钟" : "近 10 秒",Number(trend.value)));
+  };
   cluster.onchange=()=>refresh(false);
   topic.onchange=()=>refresh(false);
+  backlog.setScope();
   refresh(false);
 }

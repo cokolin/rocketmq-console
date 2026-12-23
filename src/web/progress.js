@@ -90,9 +90,7 @@ function renderProgress(output, rows, filter, order, selectTopic) {
   output.replaceChildren(chart);
 }
 
-function startGroupProgress(section, {broker, group}, sample, initialStats, resetTopic) {
-  const controller = new AbortController();
-  const {signal} = controller;
+function startGroupProgress(section, {broker, group}, sample, initialStats, signal) {
   const controls = node("div", null, "bar progress-controls");
   const filter = node("input");
   filter.type = "search";
@@ -102,18 +100,38 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
   order.setAttribute("aria-label", "指标排序");
   choices(order, [["lag","按堆积排序"],["incoming","按写入速度排序"],["ack","按 ACK 速度排序"]]);
   const refresh = button("立即刷新", () => collect(false), "link");
-  controls.append(filter, order, refresh);
+  const picker = button("选择其他 Topic",loadTopics);
+  const topics = node("select");
+  topics.hidden = true;
+  topics.setAttribute("aria-label","选择集群中的 Topic");
+  topics.onchange = () => {
+    if (topics.value) chooseTopic(topics.value);
+    topics.value = "";
+  };
+  async function loadTopics() {
+    picker.disabled = true;
+    try {
+      const data = await request("topic-names",{cluster:el("cluster").value},signal);
+      if (signal.aborted) return;
+      const names = data.rows.filter(row=>!row.system).map(row=>row.name);
+      if (!names.length) throw Error("当前集群暂无业务 Topic");
+      choices(topics,[["","请选择 Topic"],...names]);
+      picker.hidden = true;
+      topics.hidden = false;
+      topics.focus();
+    } catch (err) {
+      if (!signal.aborted) status.textContent = err.message;
+    } finally {
+      picker.disabled = false;
+    }
+  }
+  controls.append(filter, order, refresh, picker, topics);
   const caption = node("p", "当前 Broker " + broker + " · 约每 10 秒采样", "progress-note");
   const status = node("p", null, "progress-note");
   status.setAttribute("role", "status");
   const output = node("div", null, "progress-scroll");
-  const queues = node("details");
-  const queueRows = node("div", null, "progress-scroll");
-  const queueTitle = node("summary", "分队列位点");
-  queues.append(queueTitle,queueRows);
-  queues.hidden = true;
   const note = node("p", "堆积按队列末尾位点与已提交消费位点之差汇总。写入和 ACK 速度按两次采样间的位点增量估算。", "progress-note");
-  section.append(caption, controls, status, output, queues, note);
+  section.append(caption, controls, status, output, note);
   if (!initialStats?.error) {
     const raw = node("details", null, "progress-raw");
     const data = node("div");
@@ -122,10 +140,16 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
     section.append(raw);
   }
 
-  let timer, pendingSample, previous, rows = [], selectedTopic;
+  let timer, pendingSample, previous, rows = [], topicView;
   function showQueues() {
-    if (!selectedTopic) return;
-    const visible = (previous?.queues ?? []).filter(queue => queue.topic === selectedTopic);
+    if (!topicView) return;
+    const {topic,queueRows,sampleStatus} = topicView;
+    sampleStatus.textContent = status.textContent;
+    const visible = (previous?.queues ?? []).filter(queue => queue.topic === topic);
+    if (!visible.length) {
+      queueRows.textContent = "当前 Broker 暂无该 Topic 的队列位点记录。";
+      return;
+    }
     table(queueRows, visible.sort((a,b) => a.brokerName.localeCompare(b.brokerName) || a.queueId-b.queueId)
       .map(q => ({
         Broker:q.brokerName, 队列:q.queueId, 提交位点:q.consumerOffset, 拉取位点:q.pullOffset,
@@ -136,18 +160,38 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
       })));
   }
   function chooseTopic(topic) {
-    selectedTopic = topic;
-    queues.hidden = false;
-    queues.open = true;
-    queueTitle.textContent = "分队列位点 · " + topic;
+    if (signal.aborted || topicView) return;
+    const modal = node("dialog",null,"topic-progress");
+    const header = node("div",null,"bar");
+    const heading = node("h2",topic);
+    heading.id = "topic-progress-heading";
+    modal.setAttribute("aria-labelledby",heading.id);
+    const close = button("关闭",()=>modal.close());
+    header.append(heading,close);
+    const sampleStatus = node("p",null,"progress-note");
+    const queueRows = node("div",null,"progress-scroll queue-list");
+    modal.append(header,node("p",[env().label,el("cluster").value,group,broker].join(" / "),"reset-scope"),
+      node("h3","分队列位点"),sampleStatus,queueRows);
+    const controller = new AbortController();
+    topicView = {modal,topic,queueRows,sampleStatus};
+    modal.oncancel = event => { if (close.disabled) event.preventDefault(); };
+    modal.onclose = () => {
+      controller.abort();
+      modal.remove();
+      topicView = undefined;
+    };
+    document.body.append(modal);
+    modal.showModal();
     showQueues();
-    resetTopic?.(topic);
+    const target = {broker,group,topic,cluster:el("cluster").value};
+    setupGroupReset(modal,target,refreshProgress,close,controller.signal);
+    setupGroupRetry(modal,target,controller.signal);
   }
   const update = () => renderProgress(output, rows, filter.value.trim().toLowerCase(), order.value, chooseTopic);
   filter.oninput = order.onchange = update;
-  dialog.addEventListener("close", () => {
+  signal.addEventListener("abort", () => {
     clearTimeout(timer);
-    controller.abort();
+    topicView?.modal.close();
   }, {once:true});
 
   function show(current) {
@@ -173,7 +217,7 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
 
   async function sampleProgress(background) {
     clearTimeout(timer);
-    if (signal.aborted || !dialog.open) return;
+    if (signal.aborted) return;
     if (background && document.hidden) {
       previous = undefined;
       schedule();
@@ -182,17 +226,18 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
     refresh.disabled = true;
     try {
       const current = await call({environment:env().id, action:"group-progress", broker, group}, signal, background);
-      if (!signal.aborted && dialog.open) {
+      if (!signal.aborted) {
         show(current);
         return true;
       }
     } catch (err) {
-      if (!signal.aborted && dialog.open) {
+      if (!signal.aborted) {
         status.textContent = (rows.length ? "刷新失败，保留上次图表。 " : "读取失败。 ") + err.message;
+        if (topicView) topicView.sampleStatus.textContent = status.textContent;
         previous = undefined;
       }
     } finally {
-      if (!signal.aborted && dialog.open) {
+      if (!signal.aborted) {
         refresh.disabled = false;
         schedule();
       }
@@ -202,10 +247,10 @@ function startGroupProgress(section, {broker, group}, sample, initialStats, rese
   if (sample) show(sample);
   else status.textContent = initialStats?.error ?? "Broker 暂未返回可用的消费队列位点";
   schedule();
-  return async () => {
+  async function refreshProgress() {
     await pendingSample;
     // A reset moves the committed offset without processing messages.
     previous = undefined;
     return collect(false);
-  };
+  }
 }

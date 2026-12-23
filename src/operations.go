@@ -13,9 +13,9 @@ import (
 var errInput = errors.New("参数无效或目标不属于所选环境")
 
 type broker struct {
-	Name        string `json:"brokerName"`
-	Cluster     string
-	BrokerAddrs map[string]string
+	Name        string            `json:"brokerName"`
+	Cluster     string            `json:"cluster"`
+	BrokerAddrs map[string]string `json:"brokerAddrs"`
 }
 
 type topology struct {
@@ -45,15 +45,20 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 	switch action {
 	case "overview":
 		return overview(ctx, env, input)
+	case "overview-backlog":
+		return overviewBacklog(ctx, env, input)
 	case "clusters":
 		return responseJSON(env.nameserver(ctx, 106, nil))
 	case "group-reset-preview", "group-reset":
 		return resetGroup(ctx, env, input)
 	case "group-retry-topics":
-		return groupRetryTopics(ctx, env, group, topic)
+		return groupRetryTopics(ctx, env, group, topic, input["cluster"])
 	case "topic-route":
 		if !validName(topic) {
 			return nil, errInput
+		}
+		if input["cluster"] != "" {
+			return scopedTopicRoute(ctx, env, topic, input["cluster"])
 		}
 		return responseJSON(env.nameserver(ctx, 105, map[string]string{"topic": topic}))
 	case "messages-key", "messages-id", "messages-time":
@@ -67,7 +72,7 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 		return nil, err
 	}
 	if action == "topics" || action == "topic-names" {
-		return topicList(ctx, env, state, action == "topic-names")
+		return topicList(ctx, env, state, action == "topic-names", input["cluster"])
 	}
 	if action == "topic-delete" {
 		if !validName(topic) {
@@ -135,7 +140,7 @@ func executeOperation(ctx context.Context, env environment, input map[string]str
 		if input["removeOffset"] != "true" && input["removeOffset"] != "false" {
 			return nil, errInput
 		}
-		return responseJSON(rpc(207, map[string]string{"groupName": group, "removeOffset": input["removeOffset"]}, nil))
+		return responseJSON(rpc(207, map[string]string{"groupName": group, "cleanOffset": input["removeOffset"]}, nil))
 	case "producers":
 		result, err := rpc(328, nil, nil)
 		if err != nil {

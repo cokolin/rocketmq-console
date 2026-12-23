@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var consoleVersion = "1.0.5"
+var consoleVersion = "1.0.6"
 
 type mcpConfig struct{ Enabled bool }
 type mcpPolicy struct{ Permissions []string }
@@ -42,11 +42,11 @@ func (spec toolSpec) allowed(env environment) bool {
 const groupOptions = "consumeEnable consumeMessageOrderly consumeFromMinEnable consumeBroadcastEnable notifyConsumerIdsChangedEnable retryMaxTimes consumeTimeoutMinute retryQueueNums brokerId whichBrokerWhenConsumeSlowly priorityFactor retryPolicy"
 
 var consoleTools = []toolSpec{
-	{"overview", "read", "查询集群监控概览", "", ""},
+	{"overview", "read", "查询指定集群或 Topic 的监控概览", "", "cluster topic"},
 	{"clusters", "read", "查询集群与 Broker 地址", "", ""},
 	{"broker", "read", "查询 Broker 运行信息和脱敏配置", "broker", ""},
 	{"topics", "read", "列出 Topic 及类型", "", ""},
-	{"topic-names", "read", "列出 Topic 名称", "", ""},
+	{"topic-names", "read", "列出 Topic 名称，可按集群筛选", "", "cluster"},
 	{"topic-route", "read", "查询 Topic 路由", "topic", ""},
 	{"topic", "read", "查询指定 Broker 的 Topic 配置", "broker topic", ""},
 	{"topic-create", "create", "新建 Topic，读写队列默认各 8，perm 默认 6", "broker topic", "readQueues writeQueues perm messageType queueType cleanupPolicy"},

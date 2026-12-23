@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 type brokerMetrics struct {
 	Name    string            `json:"name"`
 	Cluster string            `json:"cluster"`
 	Metrics map[string]string `json:"metrics,omitempty"`
+	Traffic *topicMetrics     `json:"traffic,omitempty"`
 	Error   string            `json:"error,omitempty"`
 }
 
@@ -74,13 +76,14 @@ func verifyBroker(ctx context.Context, env environment) error {
 	return last
 }
 
-func overview(ctx context.Context, env environment, input map[string]string) (any, error) {
+func overviewBrokers(ctx context.Context, env environment, cluster, topic string) ([]broker, error) {
 	state, err := env.topology(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cluster := input["cluster"]
-	topic := input["topic"]
+	if cluster != "" && len(state.ClusterAddrTable[cluster]) == 0 || topic != "" && !validName(topic) {
+		return nil, errInput
+	}
 	allowed := map[string]bool{}
 	if topic != "" {
 		route, routeErr := env.nameserver(ctx, 105, map[string]string{"topic": topic})
@@ -96,23 +99,31 @@ func overview(ctx context.Context, env environment, input map[string]string) (an
 		}
 	}
 	names := slices.Sorted(maps.Keys(state.BrokerAddrTable))
-	filtered := names[:0]
+	targets := make([]broker, 0, len(names))
 	for _, name := range names {
 		b := state.BrokerAddrTable[name]
 		if (cluster == "" || b.Cluster == cluster) && (topic == "" || allowed[name]) {
-			filtered = append(filtered, name)
+			b.Name = name
+			targets = append(targets, b)
 		}
 	}
-	names = filtered
-	items := make([]brokerMetrics, len(names))
+	return targets, nil
+}
+
+func overview(ctx context.Context, env environment, input map[string]string) (any, error) {
+	topic := input["topic"]
+	targets, err := overviewBrokers(ctx, env, input["cluster"], topic)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]brokerMetrics, len(targets))
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 4)
-	for i, name := range names {
+	for i, b := range targets {
 		if ctx.Err() != nil {
 			break
 		}
-		b := state.BrokerAddrTable[name]
-		items[i] = brokerMetrics{Name: name, Cluster: b.Cluster}
+		items[i] = brokerMetrics{Name: b.Name, Cluster: b.Cluster}
 		addr := b.BrokerAddrs["0"]
 		if addr == "" {
 			items[i].Error = "未注册主节点"
@@ -123,6 +134,22 @@ func overview(ctx context.Context, env environment, input map[string]string) (an
 		go func() {
 			defer wg.Done()
 			defer func() { <-limit }()
+			if topic != "" || input["includeTraffic"] == "true" {
+				// Keep a slow consumer-group lookup from delaying the entire overview.
+				statsCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+				defer cancel()
+				rpc := func(code int, fields map[string]string, _ []byte) (reply, error) {
+					return invoke(statsCtx, env, addr, code, fields, nil)
+				}
+				stats, err := collectTraffic(rpc, b.Cluster, topic)
+				items[i].Traffic = &stats
+				if err != nil {
+					items[i].Error = err.Error()
+				}
+			}
+			if topic != "" {
+				return
+			}
 			metrics, err := runtimeStats(ctx, env, addr)
 			if err != nil {
 				items[i].Error = err.Error()

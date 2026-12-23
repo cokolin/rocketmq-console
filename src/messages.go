@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -15,25 +16,56 @@ import (
 	"github.com/apache/rocketmq-client-go/v2/primitive"
 )
 
+type queueRoute struct {
+	BrokerName     string `json:"brokerName"`
+	ReadQueueNums  int    `json:"readQueueNums"`
+	WriteQueueNums int    `json:"writeQueueNums"`
+	Perm           int    `json:"perm"`
+}
+
 type topicRoute struct {
-	BrokerDatas []broker
-	QueueDatas  []struct {
-		BrokerName    string
-		ReadQueueNums int
+	BrokerDatas []broker     `json:"brokerDatas"`
+	QueueDatas  []queueRoute `json:"queueDatas"`
+}
+
+func (route *topicRoute) limitCluster(cluster string) {
+	if cluster == "" {
+		return
 	}
+	route.BrokerDatas = slices.DeleteFunc(route.BrokerDatas, func(b broker) bool {
+		return b.Cluster != cluster
+	})
+	members := make(map[string]bool, len(route.BrokerDatas))
+	for _, b := range route.BrokerDatas {
+		members[b.Name] = true
+	}
+	route.QueueDatas = slices.DeleteFunc(route.QueueDatas, func(q queueRoute) bool {
+		return !members[q.BrokerName]
+	})
+}
+
+func scopedTopicRoute(ctx context.Context, env environment, topic, cluster string) (topicRoute, error) {
+	var route topicRoute
+	result, err := env.nameserver(ctx, 105, map[string]string{"topic": topic})
+	if err != nil {
+		return route, err
+	}
+	if err := json.Unmarshal(result.body, &route); err != nil {
+		return route, err
+	}
+	route.limitCluster(cluster)
+	if cluster != "" && len(route.BrokerDatas) == 0 {
+		return route, errors.New("当前集群没有该 Topic 的路由")
+	}
+	return route, nil
 }
 
 func messages(ctx context.Context, env environment, input map[string]string) (any, error) {
 	topic := input["topic"]
-	result, err := env.nameserver(ctx, 105, map[string]string{"topic": topic})
+	route, err := scopedTopicRoute(ctx, env, topic, input["cluster"])
 	if err != nil {
 		return nil, err
 	}
-	var route topicRoute
-	if err := json.Unmarshal(result.body, &route); err != nil {
-		return nil, err
-	}
-
 	switch input["action"] {
 	case "messages-time":
 		return scanQueue(ctx, env, input, route)

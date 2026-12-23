@@ -63,7 +63,7 @@ The table key selects the environment. `writable` controls Web writes only. Both
 
 ## Web features
 
-- Review cluster topology, Broker settings, throughput, dispatch backlog and failures. Delivery counters measure deliveries independently of business acknowledgments. The page keeps up to 120 samples over 30 minutes.
+- The overview shows cluster or Topic throughput. Broker windows range from 10 seconds to 24 hours. Topic windows are 1 minute, 1 hour, and 24 hours. Longer windows use periodic Broker rollups. The trend chart can display 5, 15, 30, or 60 minutes of samples collected on the current page. The backlog table groups data by Broker, Topic, and consumer group and shows roughly one-minute write and delivery rates. Delivery counters measure deliveries independently of business acknowledgments. The cluster page shows individual Broker settings, dispatch backlog, and failures.
 - Inspect Topic routes, create Topics on a primary Broker, change queue counts and permissions, or delete a Topic across a cluster. Select message type, queue type and cleanup policy at creation.
 - Inspect producer connections and consumer group subscriptions, offsets and lag. Configure ordering, retries, timeouts and priority. Group deletion can also remove offsets.
 - Find messages by Topic and key, ID or queue time range. The UI shows properties and the first 8 KiB of the body. Time scans require a pre-created `rocketmq-console-query` consumer group and read access to the group and Topic. Use the returned offset to page through up to 20 messages at a time.
@@ -71,7 +71,7 @@ The table key selects the environment. `writable` controls Web writes only. Both
 
 ## Reset offsets for one topic
 
-1. Stop the consumer group, including gRPC SimpleConsumer clients, and wait for the Brokers to report it offline. Open **Consumer group → Consumer details → Reset offsets for one topic**. Select a topic in the progress chart or enter its name if the group is offline.
+1. Stop the consumer group, including gRPC SimpleConsumer clients, and wait for the Brokers to report it offline. In the consumer details below the group list, click a topic in the progress chart to preview a reset. For a group without recorded offsets, use **Select another Topic** to choose from the current cluster.
 2. Choose latest, earliest available, or a local timestamp. For an exact offset, select one Broker and queue ID. Preview shows the current, minimum, maximum, and target offsets for each affected queue, with estimated skip and replay counts. Queues with no saved offset show an unknown current position.
 3. Check the environment, cluster, group, and topic. Retype the group name and confirm. A preview expires after two minutes and can be used once. Latest uses the queue ends captured at preview time, so messages written later remain available. Wait for readback before restarting consumers.
 

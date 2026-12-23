@@ -11,13 +11,23 @@ import (
 )
 
 type topicSummary struct {
-	Name   string   `json:"name"`
-	Types  []string `json:"types,omitempty"`
-	System bool     `json:"system"`
+	Name        string   `json:"name"`
+	Types       []string `json:"types,omitempty"`
+	QueueCounts []string `json:"queueCounts,omitempty"`
+	System      bool     `json:"system"`
 }
 
-func topicList(ctx context.Context, env environment, state topology, namesOnly bool) (any, error) {
-	response, err := env.nameserver(ctx, 206, nil)
+func topicList(ctx context.Context, env environment, state topology, namesOnly bool, cluster string) (any, error) {
+	code := 206
+	var fields map[string]string
+	if cluster != "" {
+		if len(state.ClusterAddrTable[cluster]) == 0 {
+			return nil, errInput
+		}
+		code = 224
+		fields = map[string]string{"cluster": cluster}
+	}
+	response, err := env.nameserver(ctx, code, fields)
 	if err != nil {
 		return nil, err
 	}
@@ -40,6 +50,9 @@ func topicList(ctx context.Context, env environment, state topology, namesOnly b
 	}
 	if !namesOnly {
 		for _, node := range state.BrokerAddrTable {
+			if cluster != "" && node.Cluster != cluster {
+				continue
+			}
 			addr := node.BrokerAddrs["0"]
 			if addr == "" {
 				warnings = append(warnings, node.Name+" 无主节点")
@@ -50,7 +63,7 @@ func topicList(ctx context.Context, env environment, state topology, namesOnly b
 				err = applyTopicTypes(topics, configs.body)
 			}
 			if err != nil {
-				warnings = append(warnings, fmt.Sprintf("%s 的 Topic 类型读取失败", node.Name))
+				warnings = append(warnings, fmt.Sprintf("%s 的 Topic 类型和队列数读取失败", node.Name))
 			}
 			systemTopics, err := invoke(ctx, env, addr, 305, nil, nil)
 			if err != nil || markSystemTopics(topics, systemTopics.body) != nil {
@@ -62,6 +75,7 @@ func topicList(ctx context.Context, env environment, state topology, namesOnly b
 	rows := make([]*topicSummary, 0, len(topics))
 	for _, topic := range topics {
 		slices.Sort(topic.Types)
+		slices.Sort(topic.QueueCounts)
 		rows = append(rows, topic)
 	}
 	slices.SortFunc(rows, func(a, b *topicSummary) int { return cmp.Compare(a.Name, b.Name) })
@@ -99,7 +113,9 @@ func markSystemTopics(topics map[string]*topicSummary, data []byte) error {
 func applyTopicTypes(topics map[string]*topicSummary, data []byte) error {
 	var configs struct {
 		TopicConfigTable map[string]struct {
-			Attributes map[string]string
+			Attributes     map[string]string
+			ReadQueueNums  *int
+			WriteQueueNums *int
 		}
 	}
 	if err := json.Unmarshal(data, &configs); err != nil {
@@ -116,6 +132,12 @@ func applyTopicTypes(topics map[string]*topicSummary, data []byte) error {
 		}
 		if !slices.Contains(topic.Types, kind) {
 			topic.Types = append(topic.Types, kind)
+		}
+		if config.ReadQueueNums != nil && config.WriteQueueNums != nil {
+			pair := fmt.Sprintf("%d-%d", *config.ReadQueueNums, *config.WriteQueueNums)
+			if !slices.Contains(topic.QueueCounts, pair) {
+				topic.QueueCounts = append(topic.QueueCounts, pair)
+			}
 		}
 	}
 	return nil

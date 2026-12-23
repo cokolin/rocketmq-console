@@ -25,7 +25,7 @@ const fields = {
   whichBrokerWhenConsumeSlowly: ["慢消费 Broker ID", "number"],
   retryPolicy: ["重试策略", ["CUSTOMIZED", "EXPONENTIAL"]],
   consumeEnable: ["允许消费", "checkbox"], retryMaxTimes: ["最大重试次数", "number", true],
-  consumeTimeoutMinute: ["消费超时（分钟）", "number", true], removeOffset: ["清理消费位点", ["false", "true"]],
+  consumeTimeoutMinute: ["消费超时（分钟）", "number", true], removeOffset: ["清理消费位点", "checkbox"],
   from: ["开始时间（本地）", "datetime-local"], to: ["结束时间（本地）", "datetime-local"],
   key: ["消息 Key", "text"], messageId: ["消息 ID", "text"],
   filter: ["用户过滤", "text", true], username: ["用户名", "text"], confirmUsername: ["再次输入用户名", "text"], password: ["新密码", "password", true],
@@ -100,6 +100,7 @@ function choices(select, items, selected) {
 
 function brokers(masterOnly = false) {
   return Object.entries(topology.brokerAddrTable ?? {}).sort(([a],[b]) => a.localeCompare(b))
+    .filter(([,broker]) => broker.cluster === el("cluster").value)
     .flatMap(([name, broker]) => Object.entries(broker.brokerAddrs).filter(([id]) => !masterOnly || id === "0")
       .map(([id,address]) => ({name, address, id, cluster:broker.cluster})));
 }
@@ -108,7 +109,7 @@ function request(action, data = {}, signal) {
   return call({environment:env().id, action, ...data}, signal);
 }
 
-function table(output, values, actions) {
+function table(output, values, actions, sort) {
   output.replaceChildren();
   if (!values.length) {
     output.append(node("div","没有匹配记录","empty"));
@@ -117,7 +118,20 @@ function table(output, values, actions) {
   const t = node("table");
   const columns = [...new Set(values.flatMap(Object.keys))];
   const header = t.createTHead().insertRow();
-  for (const key of columns) header.append(node("th",key));
+  for (const key of columns) {
+    const heading = node("th",sort ? null : key);
+    if (sort) {
+      const active = sort.key === key;
+      heading.setAttribute("aria-sort",active ? (sort.ascending ? "ascending" : "descending") : "none");
+      const arrow = active ? (sort.ascending ? " ↑" : " ↓") : " ↕";
+      heading.append(button(key+arrow,()=>{
+        sort.ascending = active ? !sort.ascending : key !== "最近更新时间";
+        sort.key = key;
+        render();
+      },"sort-column"));
+    }
+    header.append(heading);
+  }
   if (actions) header.append(node("th","操作"));
   const body = t.createTBody();
   values.forEach((value,i) => {
@@ -141,6 +155,26 @@ function table(output, values, actions) {
   output.append(t);
 }
 
+const producerSort = {key:"",ascending:true};
+const producerOrder = new Intl.Collator("zh-CN",{numeric:true});
+const producerTime = new Intl.DateTimeFormat("zh-CN",{
+  year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+});
+
+function renderProducers(output, list) {
+  const {key,ascending} = producerSort;
+  if (key) list.sort((a,b)=>{
+    const left = a[key], right = b[key];
+    if (left == null || right == null) return Number(left == null)-Number(right == null);
+    const comparison = key === "最近更新时间" ? Number(left)-Number(right) : producerOrder.compare(left,right);
+    return ascending ? comparison : -comparison;
+  });
+  table(output,list.map(row=>{
+    const date = new Date(Number(row.最近更新时间));
+    return {...row,最近更新时间:date.getTime()>0 ? producerTime.format(date) : "—"};
+  }),null,producerSort);
+}
+
 function render() {
   const keyword = el("search").value.trim().toLowerCase();
   const list = rows.filter(r => (!r.system || el("show-system").checked) &&
@@ -155,7 +189,11 @@ function render() {
       i => [button("配置与指标",()=>detail("broker",{broker:list[i].address})),
         ...["消费组","生产者","ACL 用户"].map(p => button(p,()=>selectPage(p,list[i].address)))]);
   } else if (page === "Topic") {
-    table(output,list.map(r => ({Topic:r.name,类型:r.types?.join(" / ") || (r.system ? "系统" : loadingTypes ? "读取中…" : "未获取")})), i => {
+    table(output,list.map(r => ({
+      Topic:r.name,
+      类型:r.types?.join(" / ") || (r.system ? "系统" : loadingTypes ? "读取中…" : "未获取"),
+      "队列数（读-写）":r.queueCounts?.join(" / ") || (loadingTypes ? "读取中…" : "—")
+    })), i => {
       const topic = list[i].name;
       const links = [button("路由",()=>detail("topic-route",{topic})),button("配置",()=>detail("topic",{topic})),
         button("查消息",()=>selectPage("消息",topic))];
@@ -167,11 +205,16 @@ function render() {
     table(output,list.map(r => ({消费组:r.name,允许消费:r.consumeEnable?"是":"否",顺序消费:r.consumeMessageOrderly?"是":"否",
       优先级因子:r.priorityFactor,重试策略:r.retryPolicy,最大重试:r.retryMaxTimes,"超时（分钟）":r.consumeTimeoutMinute})),i=>{
       const r = list[i], data = {broker,group:r.name};
-      const links = [button("消费详情",()=>detail("group",data))];
+      const details = button("消费详情",()=>selectGroup(data));
+      details.setAttribute("aria-pressed",String(activeGroup?.group === r.name));
+      const links = [details];
       if (writable && !r.system) links.push(button("修改",()=>detail("group-update",{...r,...data})),
         button("删除",()=>detail("group-delete",data),"link danger"));
       return links;
     });
+    if (activeGroup && !list.some(row=>row.name === activeGroup.group)) clearGroup();
+  } else if (page === "生产者") {
+    renderProducers(output,list);
   } else if (page === "ACL 用户") {
     table(output,list.map(r=>({用户名:r.username+(r.protected?" （连接账号 · 只读）":""),类型:r.type,状态:r.status})),i=>{
       const data = {...list[i],broker};
@@ -185,7 +228,48 @@ function render() {
   } else table(output,list);
 }
 
+let activeGroup;
+function clearGroup() {
+  activeGroup?.controller.abort();
+  activeGroup = undefined;
+  el("group-detail").hidden = true;
+  el("group-content").replaceChildren();
+}
+
+async function selectGroup({broker,group}) {
+  const section = el("group-detail");
+  const content = el("group-content");
+  for (const row of el("results").querySelectorAll("tbody tr")) {
+    row.querySelector("button").setAttribute("aria-pressed",String(row.cells[0].textContent === group));
+  }
+  clearGroup();
+  const controller = new AbortController();
+  const {signal} = controller;
+  activeGroup = {broker,group,controller};
+  section.hidden = false;
+  el("group-heading").textContent = "消费详情 · " + group;
+  content.textContent = "正在读取…";
+  section.scrollIntoView({block:"start"});
+  try {
+    const data = await request("group",{broker,group,includeProgress:"true"},signal);
+    if (signal.aborted) return;
+    const progress = node("div");
+    content.replaceChildren(node("h3","消费进度"),progress);
+    startGroupProgress(progress,{broker,group},data.progress,data.consumption,signal);
+    for (const [key,title] of [["connections","在线连接"],["configuration","消费组配置"]]) {
+      const panel = node("details");
+      const body = node("div",null,"progress-scroll");
+      panel.append(node("summary",title),body);
+      content.append(panel);
+      showData(body,data[key] ?? {});
+    }
+  } catch (err) {
+    if (!signal.aborted) content.textContent = err.message;
+  }
+}
+
 async function selectPage(name, selected = "") {
+  clearGroup();
   const changed = name !== page;
   page = name;
   const current = ++version;
@@ -219,15 +303,20 @@ async function selectPage(name, selected = "") {
     const state = await read("clusters");
     if (current !== version) return;
     topology = state;
+    const clusterSelect = el("cluster");
+    const clusters = Object.keys(state.clusterAddrTable ?? {}).sort();
+    choices(clusterSelect,clusters,clusterSelect.value || clusters[0]);
+    const filter = {cluster:clusterSelect.value};
     const nodes = brokers();
-    choices(scope,cluster ? Object.keys(state.clusterAddrTable ?? {}).sort() :
-      nodes.map(b=>[b.address,b.name+" · "+b.address]),selected);
-    scope.hidden = topics;
-    el("toolbar").hidden = messages;
+    choices(scope,nodes.map(b=>[b.address,b.name+" · "+b.address]),selected);
+    scope.hidden = cluster || topics || messages;
+    el("search").hidden = messages;
+    el("toolbar").hidden = false;
     el("system-filter").hidden = !topics && page !== "消费组";
     el("system-label").textContent = topics ? "系统 Topic":"系统消费组";
     el("kind").hidden = !topics;
     el("search").placeholder = "搜索"+name;
+    if (!filter.cluster) throw Error("当前环境没有可用集群");
     const create = pages[page].find(([a])=>a.endsWith("-create"));
     if (create && env().writable && brokers(true).length) {
       el("create").hidden = false;
@@ -235,7 +324,7 @@ async function selectPage(name, selected = "") {
       el("create").onclick = ()=>detail(create[0],{broker:scope.value});
     }
     if (messages || topics) {
-      const names = await read("topic-names");
+      const names = await read("topic-names",filter);
       if (current !== version) return;
       rows = names.rows;
       if (messages) {
@@ -244,17 +333,17 @@ async function selectPage(name, selected = "") {
       }
       loadingTypes = true;
       render();
-      el("status").textContent = "正在读取 Broker 类型…";
-      const data = await read("topics");
+      el("status").textContent = "正在读取 Topic 类型和队列数…";
+      const data = await read("topics",filter);
       if (current !== version) return;
       rows = data.rows;
       loadingTypes = false;
       el("status").textContent = data.warnings?.join("，") || "";
     } else if (cluster) {
-      rows = nodes.filter(b=>b.cluster === scope.value);
+      rows = nodes;
       el("status").textContent = "";
     } else {
-      if (!scope.value) throw Error("当前环境没有可用 Broker");
+      if (!scope.value) throw Error("当前集群没有可用 Broker");
       const data = await read(pages[name][0][0],{broker:scope.value});
       if (current !== version) return;
       rows = data ?? [];
@@ -281,7 +370,7 @@ function field(parent, key, value, options) {
     if (kind === "checkbox") {
       input.required = false;
       input.checked = value === true;
-      label.className = "toggle";
+      label.className = key === "removeOffset" ? "cleanup-offset" : "toggle";
     } else input.value = value ?? "";
   }
   label.append(input);
@@ -292,6 +381,52 @@ function field(parent, key, value, options) {
 function showData(container, data) {
   const entries = Object.entries(data).map(([字段,值])=>({字段,值}));
   table(container,entries);
+}
+
+const aclActions = ["Pub","Sub","Get","List","Create","Update","Delete","All"];
+
+function aclRuleGroups(acl) {
+  const groups = new Map();
+  if (!Array.isArray(acl?.policies)) return [];
+  for (const policy of acl.policies) {
+    if (policy?.policyType !== "Custom" || !Array.isArray(policy.entries)) return [];
+    for (const entry of policy.entries) {
+      const ips = entry?.sourceIps ?? [];
+      if (typeof entry?.resource !== "string" || !entry.resource || /[,;\s]/.test(entry.resource) ||
+          !Array.isArray(entry.actions) || !entry.actions.length || !entry.actions.every(a=>aclActions.includes(a)) ||
+          !Array.isArray(ips) || !ips.every(ip=>typeof ip === "string" && ip && !/[,;\s]/.test(ip)) ||
+          !["Allow","Deny"].includes(entry.decision)) return [];
+      const actions = [...entry.actions].sort().join(",");
+      const sourceIps = [...ips].sort().join(",");
+      const key = JSON.stringify([actions,sourceIps,entry.decision]);
+      if (!groups.has(key)) groups.set(key,{actions,sourceIps,decision:entry.decision,resources:[]});
+      groups.get(key).resources.push(entry.resource);
+    }
+  }
+  return [...groups.values()].map(rule=>({...rule,resources:rule.resources.join(",")}));
+}
+
+function editAuthorization(out, notice, values, acl) {
+  const rules = aclRuleGroups(acl);
+  const hint = "保存会替换所填资源的动作、来源 IP 和授权结果，未列出的资源保留原授权。";
+  if (!rules.length) {
+    notice.textContent = (acl?.ok ? "暂无授权，请手动填写。" : "无法安全回填现有授权，请核对原始规则并手动填写。") + hint;
+    if (acl && !acl.ok) showData(out,acl);
+    edit("acl-update",values);
+    return;
+  }
+  function showRule(rule) {
+    notice.textContent = hint;
+    edit("acl-update",{...values,...rule});
+  }
+  if (rules.length > 1) {
+    const select = node("select");
+    select.setAttribute("aria-label","选择要修改的授权规则");
+    choices(select,rules.map((rule,i)=>[String(i),rule.resources+" · "+rule.decision+" · "+rule.actions+" · "+(rule.sourceIps || "全部来源")]));
+    select.onchange = ()=>showRule(rules[select.selectedIndex]);
+    out.append(select);
+  }
+  showRule(rules[0]);
 }
 
 function edit(action, values, targets = {}) {
@@ -323,7 +458,7 @@ function edit(action, values, targets = {}) {
       const group = node("fieldset",null,"acl-actions");
       const box = node("div");
       const selected = new Set(String(values.actions ?? "").split(",").filter(Boolean));
-      for (const a of ["Pub","Sub","Get","List","Create","Update","Delete","All"]) {
+      for (const a of aclActions) {
         const label = node("label",a);
         const check = node("input");
         check.type = "checkbox";
@@ -398,12 +533,16 @@ function edit(action, values, targets = {}) {
       return;
     }
     if (action === "acl-update" || action === "acl-create") {
-      data.actions = [...inputs.querySelectorAll(":checked")].map(c=>c.value).join(",");
+      data.actions = [...inputs.querySelectorAll(".acl-actions input:checked")].map(c=>c.value).join(",");
       if (!data.actions) { el("notice").textContent = "请选择授权动作"; return; }
     }
     if (action === "topic-update" && (Number(data.readQueues) < values.readQueues ||
         Number(data.writeQueues) < values.writeQueues) && !confirm("缩减队列可能导致积压消息无法读取或顺序变化。确认已完成迁移？")) return;
-    if (!confirm([env().label,title,data.broker ?? data.cluster,data.topic ?? data.group ?? data.username].join(" / "))) return;
+    const confirmation = [env().label,title,data.broker ?? data.cluster,data.topic ?? data.group ?? data.username];
+    if (action === "group-delete") {
+      confirmation.push(data.removeOffset === "true" ? "同时清理该 Broker 上此组所有 Topic 的消费位点" : "保留消费位点");
+    }
+    if (!confirm(confirmation.join(" / "))) return;
     saving = el("save").disabled = el("close").disabled = true;
     el("detail").inert = true;
     el("notice").textContent = "正在提交…";
@@ -435,7 +574,7 @@ async function detail(action, values) {
   dialog.showModal();
   try {
     if (values.topic) {
-      const route = await request("topic-route",values);
+      const route = await request("topic-route",{...values,cluster:el("cluster").value});
       if (current !== detailVersion) return;
       const targets = (route.brokerDatas ?? []).flatMap(b=>brokers(write).filter(n=>n.name === b.brokerName && b.brokerAddrs[n.id] === n.address));
       notice.textContent = "";
@@ -476,39 +615,25 @@ async function detail(action, values) {
       select.onchange();
     } else if (write) {
       if (action === "acl-update") {
-        const acl = await request("acl",values);
-        const entries = (acl.policies ?? []).flatMap(policy => policy.entries ?? []);
-        const resources = [...new Set(entries.map(entry => entry.resource).filter(Boolean))];
-        const actions = [...new Set(entries.flatMap(entry => entry.actions ?? []))];
-        const sourceIps = [...new Set(entries.flatMap(entry => entry.sourceIps ?? []))];
-        const decision = entries[0]?.decision;
-        values = {...values, resources:resources.join(","), actions:actions.join(","), sourceIps:sourceIps.join(","), decision};
+        const {broker,username} = values;
+        const acl = await request("acl",{broker,username});
+        if (current !== detailVersion) return;
+        editAuthorization(out,notice,{broker,username},acl);
+        return;
       }
-      notice.textContent = ["acl-create","acl-update"].includes(action) ? "提交后将替换该用户现有授权策略。":"";
+      notice.textContent = action === "acl-create" ? "资源示例 Topic:orders。相同资源的现有授权会被更新。":"";
       edit(action,values);
     } else {
-      const result = await request(action, action === "group" ? {...values,includeProgress:"true"} : values);
+      const result = await request(action,values);
       if (current !== detailVersion) return;
       notice.textContent = "";
-      if (action === "group" || action === "broker") {
-        for (const [key,label] of Object.entries({consumption:"消费进度",configuration:"配置",connections:"在线连接",runtime:"运行指标"})) {
+      if (action === "broker") {
+        for (const [key,label] of Object.entries({configuration:"配置",runtime:"运行指标"})) {
           if (result[key] == null) continue;
           out.append(node("h3",label));
           const section = node("div");
           out.append(section);
-          if (key === "consumption") {
-            const reset = node("div");
-            const retry = node("div");
-            const refreshProgress = startGroupProgress(section, values, result.progress, result.consumption,
-              topic => {
-                reset.showResetTopic?.(topic);
-                retry.selectRetryTopic(topic);
-              });
-            out.append(reset,retry);
-            setupGroupReset(reset, values, result.progress, refreshProgress);
-            setupGroupRetry(retry, values.group);
-          }
-          else showData(section,result[key].table ?? result[key]);
+          showData(section,result[key].table ?? result[key]);
         }
       } else if (action === "acl" && result?.ok === true) {
         out.textContent = "该用户暂无单独配置的授权规则";
@@ -549,13 +674,14 @@ function setupMessages(selected, action = "messages-time") {
   topic.onchange = async ()=>{
     reset();
     el("submit").disabled = !topic.value;
+    if (!topic.value) el("status").textContent = "当前集群没有可查询的 Topic";
     if (!topic.value || !controls.queue) return;
     const target = topic.value;
     el("submit").disabled = true;
     choices(controls.brokerName,[]);
     choices(controls.queue,[]);
     try {
-      const route = await request("topic-route",{topic:target});
+      const route = await request("topic-route",{topic:target,cluster:el("cluster").value});
       if (!topic.isConnected || page !== "消息" || topic.value !== target) return;
       const queues = route.queueDatas.filter(q=>q.readQueueNums>0);
       if (!queues.length) throw Error("没有可读队列");
@@ -577,7 +703,7 @@ function setupMessages(selected, action = "messages-time") {
     el("status").textContent = "正在查询…";
     el("results").replaceChildren();
     try {
-      const result = await request(action,data);
+      const result = await request(action,{...data,cluster:el("cluster").value});
       if (current !== version) return;
       el("status").textContent = "";
       table(el("results"),result?.messages ?? result ?? []);
@@ -606,16 +732,14 @@ async function initialize() {
   if (response.status === 401) return showLogin();
   if (!response.ok) throw Error("读取环境失败");
   environments = await response.json();
+  el("environment").textContent = env().label;
   el("account").textContent = env().username;
-  el("switch").textContent = env().label+" ▾";
-  el("switch").onclick = () => {
-    if (confirm("切换环境将登出当前账号，是否继续？")) logout();
-  };
-  el("mode").textContent = env().writable ? "按 ACL 授权":"只读";
+  el("account").title = env().username;
   choices(el("kind"),[["","全部类型"],...fields.messageType[1],"UNSPECIFIED"]);
   for (const name of ["首页",...Object.keys(pages)]) el("tabs").append(button(name,()=>selectPage(name),"tab"));
   el("refresh").onclick = ()=>selectPage(page,page === "消息" ? el("fields").querySelector("select")?.value : el("scope").value);
   el("scope").onchange = ()=>selectPage(page,el("scope").value);
+  el("cluster").onchange = ()=>selectPage(page);
   el("search").oninput = el("show-system").onchange = el("kind").onchange = render;
   el("close").onclick = ()=>dialog.close();
   dialog.oncancel = e=>{ if (saving) e.preventDefault(); };

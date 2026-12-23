@@ -17,9 +17,8 @@ header h1 span { font-weight: 400; color: #b6d6d7; }
 #tabs button[aria-current="page"] { background: #145c59; color: #fff; }
 #tabs button:focus-visible { outline: 2px solid #bee6db; outline-offset: 1px; }
 .environment-controls { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.environment-controls label { min-width: 0; white-space: nowrap; }
-#environment { max-width: 10rem; }
-#mode { color: #bee6db; white-space: nowrap; }
+#environment { overflow-wrap: anywhere; }
+.acl-label { color: #bee6db; white-space: nowrap; }
 main { max-width: 1480px; margin: 20px auto; padding: 0 20px; }
 
 @media (max-width: 880px) {
@@ -45,6 +44,8 @@ button:disabled { opacity: .5; cursor: wait; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border-bottom: 1px solid #e4eced; text-align: left; padding: 9px; vertical-align: top; }
 th { background: #eaf3f2; }
+.sort-column { background:transparent; color:inherit; font-weight:600; padding:0; white-space:nowrap; }
+.sort-column:hover, th[aria-sort="ascending"], th[aria-sort="descending"] { color:#087f79; }
 pre { border-radius: 7px; background: #f2f6f7; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 details { min-width: 120px; }
 summary { cursor: pointer; }
@@ -74,6 +75,25 @@ tr:hover td { background:#f6fafb; }
 .empty { text-align:center; padding:42px; color:#607887; }
 dialog { width:min(820px,94vw); border:none; border-radius:12px; padding:24px; color:inherit; }
 dialog::backdrop { background:#10293566; }
+dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
+#group-detail { margin-top:24px; padding-top:18px; border-top:1px solid #dce6eb; }
+#group-heading { overflow-wrap:anywhere; }
+#group-content > details { padding:12px 0; border-top:1px solid #e4eced; }
+#group-content > details > summary { font-weight:600; }
+#results tr:has([aria-pressed="true"]) td { background:#e6f5f3; }
+#results button[aria-pressed="true"] { color:#145c59; font-weight:600; }
+.topic-progress .bar h2 { flex:1; overflow-wrap:anywhere; }
+.topic-progress .bar { margin-bottom:8px; }
+.topic-progress .queue-list { max-height:36vh; }
+.topic-progress .queue-list table { min-width:760px; }
+.topic-progress .queue-list th { position:sticky; top:0; }
+.topic-progress .reset-block form { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
+.topic-progress .reset-block .fields { margin:0; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); flex:1 1 220px; }
+.topic-progress .reset-block form p { flex-basis:100%; }
+.topic-progress .reset-block form label { flex-wrap:wrap; }
+.topic-progress .reset-block form input { max-width:100%; }
+.fields label.cleanup-offset { display:flex; cursor:pointer; gap:8px; }
+.cleanup-offset input { order:-1; width:17px; height:17px; margin:0; }
 #heading { flex:1; overflow-wrap:anywhere; }
 #detail { overflow:auto; }
 #detail select { margin-bottom:12px; max-width:100%; }
@@ -84,8 +104,8 @@ dialog::backdrop { background:#10293566; }
 .progress-controls input { max-width:100%; }
 .progress-note { color:#516676; margin:8px 0; font-size:13px; overflow-wrap:anywhere; }
 .progress-scroll { overflow:auto; }
-.progress-chart { table-layout:fixed; min-width:530px; font-variant-numeric:tabular-nums; }
-.progress-chart thead th:first-child { width:31%; }
+.progress-chart { table-layout:fixed; min-width:720px; font-variant-numeric:tabular-nums; }
+.progress-chart thead th:first-child { width:46%; }
 .progress-chart tbody th { background:transparent; overflow-wrap:anywhere; vertical-align:middle; }
 .progress-chart meter { display:block; width:100%; height:10px; margin-top:4px; }
 .progress-chart meter::-webkit-meter-bar { background:#edf3f5; border:0; }
@@ -137,15 +157,18 @@ dialog::backdrop { background:#10293566; }
   .fields.acl-form { grid-template-columns:minmax(0,1fr); }
   .acl-actions > div { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
-#switch { background:#214555; white-space:nowrap; }
-#account { max-width:12em; overflow:hidden; text-overflow:ellipsis; }
+#account { max-width:12em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .home-title { margin:24px 0 16px; }
 #sample-time { margin-right:auto; color:#516676; }
 #home-warning { padding:10px 16px; background:#fff4dd; color:#8e5311; border-radius:8px; }
-#totals,#charts { display:grid; gap:16px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+#totals { display:contents; }
+#overview-metrics,#charts { display:grid; gap:16px; grid-template-columns:repeat(6,minmax(0,1fr)); }
 #charts { grid-template-columns:repeat(2,minmax(0,1fr)); }
 #home .panel { min-width:0; padding:20px; }
 .metric { display:grid; gap:3px; }
+.metric > span { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
+#home .metric small { font-size:12px; white-space:nowrap; }
+#home .metric small::before { content:"· "; }
 .metric strong { font-size:clamp(22px,2.3vw,32px); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .metric:nth-child(odd) strong,.put { color:#087f79; }
 .metric:nth-child(even) strong,.out { color:#4d65cb; }
@@ -154,14 +177,16 @@ dialog::backdrop { background:#10293566; }
 .chart h3 { font-size:17px; margin:0 auto 0 0; }
 .chart svg { width:100%; display:block; margin-top:12px; font-size:12px; fill:#627888; }
 .put::before,.out::before { content:""; background:currentColor; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
-#nodes { overflow:auto; }
-#nodes table { white-space:nowrap; }
+#backlog-heading { margin-right:auto; }
+#backlog-rows table { min-width:720px; }
+#backlog-more { margin-top:12px; }
 @media(max-width:1120px) {
+  #overview-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 12px; }
   header { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
   #tabs { grid-area:2 / 1 / 3 / -1; }
 }
 @media(max-width:800px) {
-  #totals { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; }
+  #overview-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; }
   #charts { grid-template-columns:minmax(0,1fr); gap:0; }
   #home .panel { padding:14px; }
 }

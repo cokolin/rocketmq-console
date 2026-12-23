@@ -14,7 +14,7 @@ type retryTopic struct {
 	Brokers []string `json:"brokers,omitempty"`
 }
 
-func groupRetryTopics(ctx context.Context, env environment, group, topic string) ([]retryTopic, error) {
+func groupRetryTopics(ctx context.Context, env environment, group, topic, cluster string) ([]retryTopic, error) {
 	if !resetResource.MatchString(group) || (topic != "" && !resetResource.MatchString(topic)) {
 		return nil, errInput
 	}
@@ -33,6 +33,11 @@ func groupRetryTopics(ctx context.Context, env environment, group, topic string)
 		var route topicRoute
 		if err != nil || json.Unmarshal(res.body, &route) != nil || len(route.BrokerDatas) == 0 {
 			item.Status = "unverified"
+			continue
+		}
+		route.limitCluster(cluster)
+		if len(route.BrokerDatas) == 0 {
+			item.Status = "no_route"
 			continue
 		}
 		item.Status = "registered"
