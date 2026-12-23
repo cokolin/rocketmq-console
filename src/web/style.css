@@ -84,7 +84,6 @@ dialog.topic-progress { width:min(1160px,95vw); max-height:90vh; }
 #results button[aria-pressed="true"] { color:#145c59; font-weight:600; }
 .topic-progress .bar h2 { flex:1; overflow-wrap:anywhere; }
 .topic-progress .bar { margin-bottom:8px; }
-.topic-progress .queue-list { max-height:36vh; }
 .topic-progress .queue-list table { min-width:760px; }
 .topic-progress .queue-list th { position:sticky; top:0; }
 .topic-progress .reset-block form { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
