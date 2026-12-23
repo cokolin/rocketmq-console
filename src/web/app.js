@@ -734,7 +734,8 @@ function setupMessages(selected, action = "messages-time") {
       const result = await request(action,{...data,cluster:el("cluster").value});
       if (current !== version) return;
       el("status").textContent = "";
-      table(el("results"),result?.messages ?? result ?? []);
+      const messages = result?.messages ?? result ?? [];
+      table(el("results"),messages.map(({topic, ...message}) => message));
       cursor = result?.nextOffset;
       el("next").hidden = !result?.hasMore;
     } catch (err) {
