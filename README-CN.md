@@ -125,6 +125,8 @@ HTTP 404 请检查总开关和路径，401 请核对凭据，403 请检查环境
 
 ## 构建与发布
 
+Windows 下使用 PowerShell 7.3+ 执行 `./release.ps1 -BuildOnly`，自动使用 Compose 中的版本。需要 Windows Go 和 WSL 中的 Bash、Docker、Compose 与 curl。脚本完成测试、构建、镜像导出与导入验证，启动临时容器检查登录页和鉴权，随后自动回收。四个部署附件位于 `target/`。单独构建无需发布令牌。
+
 在安装了 Go 和 Docker 的 Linux 或 WSL 环境中，进入项目根目录执行 `bash build.sh`。脚本会运行测试和静态检查，将 Linux amd64 可执行文件输出到 `target/bin/`，将四个发布附件输出到 `target/`。本地调试可运行 `go run ./src -config config.toml`。
 
 维护者可使用 [release.ps1](release.ps1) 发布已提交且工作区干净的版本。需要 PowerShell 7.3+、Git、Go 和 Docker，Windows 使用 WSL 中的 Docker。确认 `origin` 指向 GitHub，`gitee` 指向 Gitee。脚本推送版本标签并上传四个附件，分支改动需单独推送。发布前请检查公开的[配置模板](config.toml)。

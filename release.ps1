@@ -2,13 +2,21 @@
 param(
     [string]$v,
     [string]$github_token_env = 'GITHUB_TOKEN',
-    [string]$gitee_token_env = 'GITEE_TOKEN'
+    [string]$gitee_token_env = 'GITEE_TOKEN',
+    [switch]$BuildOnly
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+if ($BuildOnly -and !$v) {
+    $compose = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'docker-compose.yml')
+    if ($compose -notmatch '(?m)^\s*image:\s*rocketmq-console:([0-9.]+)\s*$') {
+        throw '无法从 docker-compose.yml 读取镜像版本，请指定 -v'
+    }
+    $v = $Matches[1]
+}
 if ($args.Count -or $v -cnotmatch '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-    throw '用法：./release.ps1 -v 1.0.0 [-github_token_env NAME] [-gitee_token_env NAME]'
+    throw '用法：./release.ps1 -BuildOnly [-v 1.0.0] 或 ./release.ps1 -v 1.0.0 [-github_token_env NAME] [-gitee_token_env NAME]'
 }
 $number = $v.TrimStart('v')
 $tag = "v$number"
@@ -35,9 +43,14 @@ $platforms = @(
 )
 
 function New-ConsolePackage {
-    go test ./...
-    go vet ./...
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        foreach ($script in Get-ChildItem -LiteralPath src/web -Filter '*.js') {
+            node --check $script.FullName
+        }
+    }
     if ($IsWindows) {
+        go test ./...
+        go vet ./...
         $old = $env:GOOS, $env:GOARCH, $env:CGO_ENABLED
         try {
             $env:GOOS='linux'
@@ -101,6 +114,11 @@ function Publish-ConsolePackage($platform) {
 
 Push-Location $PSScriptRoot
 try {
+    if ($BuildOnly) {
+        New-ConsolePackage
+        Write-Host "已生成 rocketmq-console:$number，部署文件位于 $PSScriptRoot/target"
+        return
+    }
     if (git status --porcelain) { throw '请先提交或暂存到 stash，确保发布内容与 HEAD 一致' }
     if (!$githubToken -and !$giteeToken) { throw '请配置至少一个平台的发布令牌' }
     $head = git rev-parse HEAD

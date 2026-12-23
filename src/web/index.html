@@ -45,10 +45,11 @@
   <section class="panel broker-panel" aria-labelledby="backlog-heading">
     <div class="bar">
       <h2 id="backlog-heading">消费堆积</h2>
+      <span id="backlog-status" class="progress-note" role="status"></span>
       <button id="backlog-refresh" type="button">刷新堆积</button>
     </div>
     <p class="progress-note">按集群、Broker、Topic 和消费组列出堆积。速度为 Broker 最近约 1 分钟的写入和投递统计。</p>
-    <p id="backlog-status" class="progress-note" role="status"></p>
+    <p id="backlog-warning" role="alert" hidden></p>
     <div id="backlog-rows" class="progress-scroll"></div>
     <button id="backlog-more" type="button" hidden>显示更多</button>
   </section>

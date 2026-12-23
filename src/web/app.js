@@ -116,6 +116,7 @@ function table(output, values, actions, sort) {
     return;
   }
   const t = node("table");
+  if (sort === producerSort) t.className = "producers";
   const columns = [...new Set(values.flatMap(Object.keys))];
   const header = t.createTHead().insertRow();
   for (const key of columns) {
@@ -161,6 +162,32 @@ const producerTime = new Intl.DateTimeFormat("zh-CN",{
   year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
 });
 
+function groupProducers(records) {
+  const clients = new Map();
+  for (const row of records) {
+    const id = row["客户端 ID"];
+    // Keep records without an ID separate because they may be unrelated clients.
+    const key = id || row;
+    if (!clients.has(key)) {
+      clients.set(key, {id, groups:new Set(), addresses:new Set(), versions:new Set(), latest:null});
+    }
+    const client = clients.get(key);
+    client.groups.add(row.生产者组 ?? "—");
+    client.addresses.add(row.地址 ?? "—");
+    client.versions.add(row.版本 ?? "—");
+    const time = Number(row.最近更新时间);
+    if (Number.isFinite(time) && time > (client.latest ?? 0)) client.latest = time;
+  }
+  const lines = values => [...values].sort(producerOrder.compare).join("\n");
+  return [...clients.values()].map(client=>({
+    "客户端 ID":client.id || "—",
+    生产者组:lines(client.groups),
+    地址:lines(client.addresses),
+    最近更新时间:client.latest,
+    版本:lines(client.versions)
+  }));
+}
+
 function renderProducers(output, list) {
   const {key,ascending} = producerSort;
   if (key) list.sort((a,b)=>{
@@ -192,7 +219,8 @@ function render() {
     table(output,list.map(r => ({
       Topic:r.name,
       类型:r.types?.join(" / ") || (r.system ? "系统" : loadingTypes ? "读取中…" : "未获取"),
-      "队列数（读-写）":r.queueCounts?.join(" / ") || (loadingTypes ? "读取中…" : "—")
+      读队列数:r.queueCounts?.map(pair=>pair.split("-")[0]).join(" / ") || (loadingTypes ? "读取中…" : "—"),
+      写队列数:r.queueCounts?.map(pair=>pair.split("-")[1]).join(" / ") || (loadingTypes ? "读取中…" : "—")
     })), i => {
       const topic = list[i].name;
       const links = [button("路由",()=>detail("topic-route",{topic})),button("配置",()=>detail("topic",{topic})),
@@ -346,7 +374,7 @@ async function selectPage(name, selected = "") {
       if (!scope.value) throw Error("当前集群没有可用 Broker");
       const data = await read(pages[name][0][0],{broker:scope.value});
       if (current !== version) return;
-      rows = data ?? [];
+      rows = page === "生产者" ? groupProducers(data ?? []) : data ?? [];
       el("status").textContent = "";
     }
     render();

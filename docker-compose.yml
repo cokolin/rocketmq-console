@@ -20,7 +20,7 @@
 name: rocketmq-console
 services:
   console:
-    image: rocketmq-console:1.0.6
+    image: rocketmq-console:1.0.7
     pull_policy: never
     container_name: rocketmq5-console
     network_mode: host

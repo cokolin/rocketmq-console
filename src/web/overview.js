@@ -153,6 +153,7 @@ function summarizeBacklog(rows) {
 function setupOverviewBacklog(signal) {
   const button = el("backlog-refresh"), more = el("backlog-more");
   const status = el("backlog-status"), output = el("backlog-rows");
+  const warning = el("backlog-warning");
   const totalLabel = el("backlog-total"), pairLabel = el("backlog-pairs");
   let pending, scope, rows = [], visible;
   signal.addEventListener("abort",()=>pending?.abort(),{once:true});
@@ -182,13 +183,16 @@ function setupOverviewBacklog(signal) {
       const prefix = result.partial ? "≥ " : "";
       totalLabel.textContent = result.partial && !rows.length ? "—" : prefix + total.toLocaleString("zh-CN");
       pairLabel.textContent = result.partial && !rows.length ? "—" : prefix + fmt(pairs);
-      status.textContent = rows.length+" 条 Broker 明细 · 采样于 "+clock(result.sampledAt) +
-        (warnings.length ? "。"+warnings.join("。") : "");
+      status.textContent = rows.length+" 条 @ "+clock(result.sampledAt);
+      warning.hidden = !warnings.length;
+      warning.textContent = warnings.join("。");
       render();
     } catch (err) {
       if (!controller.signal.aborted) {
         totalLabel.textContent = pairLabel.textContent = "—";
-        status.textContent = (rows.length ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
+        status.textContent = "";
+        warning.hidden = false;
+        warning.textContent = (rows.length ? "刷新失败，显示上次数据。" : "读取失败。")+err.message;
       }
     } finally {
       if (!controller.signal.aborted) button.disabled = false;
@@ -205,6 +209,7 @@ function setupOverviewBacklog(signal) {
     output.replaceChildren();
     more.hidden = true;
     button.disabled = !scope;
+    warning.hidden = true;
     status.textContent = "";
     if (scope) refresh();
   }

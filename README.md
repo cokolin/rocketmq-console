@@ -125,6 +125,8 @@ For HTTP 404 check the global switch and path. For 401 check credentials. For 40
 
 ## Build and publish
 
+On Windows, run `./release.ps1 -BuildOnly` in PowerShell 7.3+ to use the Compose version. Install Go on Windows and Bash, Docker, Compose and curl in WSL. The script tests, builds, exports and reloads the image, then runs a temporary container to check the login page and authentication. It cleans up the container and leaves four assets in `target/`. Building alone requires no release tokens.
+
 Run `bash build.sh` from the project root on Linux or WSL with Go and Docker installed. The script runs tests and static checks, builds the Linux amd64 binary under `target/bin/` and writes the four release assets to `target/`. For local development run `go run ./src -config config.toml`.
 
 Maintainers can publish a clean commit with [release.ps1](release.ps1) using PowerShell 7.3+, Git, Go and Docker. Windows builds use Docker in WSL. Check that `origin` points to GitHub and `gitee` points to Gitee. The script pushes a version tag and uploads the four assets. Push branch changes separately. Review the public [configuration template](config.toml) before publishing.
